@@ -24,10 +24,10 @@ here.
 |---|---|
 | Project + 2 submodules + build files | flash + on-hardware bring-up (`mirror_x` on a true cold boot) |
 | App class, preferences, captive-portal fields | ADS-B fetch on its own task (currently synchronous on the app loop) |
-| Panel + LVGL bring-up (`disp_driver_gc9a01_deskradar`) | retune flip-dot cell geometry (clock_theme.h) on the real panel |
-| Boot/WiFi/NTP status text bridge → boot screen | 3-colour aircraft tags (single amber for now) |
-| `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | sweep-line experiment |
-| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + tags (decluttered), beyond-ring rim dots, **runway overlay** from the embedded DB | |
+| Panel + LVGL bring-up (`disp_driver_gc9a01_deskradar`) | retune flip-dot cell geometry (`clock_theme.h`) on the real panel |
+| Boot/WiFi/NTP status text bridge → boot screen | sweep-line experiment |
+| `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | 3D-print enclosure |
+| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + tags (decluttered, 3-colour), beyond-ring rim dots, **runway overlay** from the embedded DB | |
 | **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`) with a **left-to-right flip wipe** on digit change (staggered per cell), rotating info row (temp / humidity / date / plane count), amber header + footer | |
 | Seconds ring on both screens (incremental repaint — only the 1–2 dots that change per second) | |
 | `radar_range` / `radar_math` (ported from `.reference/`) | |
@@ -85,13 +85,11 @@ every 5 s. Verify `mirror_x` on a true power-cycle (see CLAUDE.md).
    live traffic + runways, clock flipping on the minute. Verify `mirror_x` on a
    true power-cycle; watch heap headroom during the ADS-B fetch; retune the
    flip-dot cell geometry (`clock_theme.h`) against the real panel.
-2. 3-colour aircraft tags (callsign white / type amber / alt cyan) — 3 labels per
-   pool slot.
-3. move the ADS-B fetch to its own FreeRTOS task (bounded blocking on the app
+2. move the ADS-B fetch to its own FreeRTOS task (bounded blocking on the app
    loop is fine for bring-up, not for production).
-4. sweep-line experiment (line + blip persistence — see the desktop prototype
+3. sweep-line experiment (line + blip persistence — see the desktop prototype
    discussion).
-5. 3D-print enclosure (link `print3d/` to `~/print3d/` per the portfolio rule).
+4. 3D-print enclosure (link `print3d/` to `~/print3d/` per the portfolio rule).
 
 ### Notes for the next session
 
@@ -99,7 +97,8 @@ every 5 s. Verify `mirror_x` on a true power-cycle (see CLAUDE.md).
   `lv_line`s with absolute points — fine at the 3 s ADS-B cadence (one full
   redraw per refresh); tight per-object bounding boxes only if it ever needs to
   be faster (the TemporalAnomalyClock hand-lag lesson). Heading triangles are
-  chunky closed 3-point lines, not filled.
+  chunky closed 3-point lines, not filled. Tags are one recolour-markup
+  `lv_label` per slot (`#RRGGBB text#` — callsign white / type amber / alt cyan).
 - **Clock** flip wipe: a private ~33 ms `lv_timer` in `FlipBoard` redraws a row's
   `lv_canvas` per frame *only while a cell is mid-flip*, then stops. Each cell's
   wipe is a column-by-column split (`progress * cellWidth`), staggered by

@@ -66,7 +66,9 @@ in sync with the prototype when its design changes.
   vectors / decluttered tags, rim dots, runway overlay from the embedded
   DB. Aircraft objects are full-screen `lv_line`s (fine at the 3s ADS-B
   cadence; tight bboxes if ever faster). Triangles are chunky closed
-  3-point lines, not filled. Tags single-colour for now.
+  3-point lines, not filled. Tags = one recolour-markup `lv_label` per
+  slot (`lv_label_set_recolor(true)` + `#RRGGBB text#`), callsign white /
+  type amber / alt cyan.
 - **Clock** (`flip_board.cpp` + `flipdot_font.cpp`): 5x7 dot-matrix
   `HH:MM` and a rotating info row on two `lv_canvas`es (static ~21KB
   buffers). A cell whose target changes does a left-to-right flip wipe
@@ -81,7 +83,6 @@ in sync with the prototype when its design changes.
 ## What to build next
 - ADS-B fetch on its own FreeRTOS task (synchronous on the app loop now,
   10s timeout).
-- 3-colour aircraft tags.
 - sweep-line experiment; enclosure.
 
 ## Conventions (from TemporalAnomalyClock)

@@ -111,7 +111,7 @@ void RadarFace::build(lv_obj_t* parent) {
         hide(_vec[i]);
         _tag[i] = lv_label_create(parent);
         lv_obj_set_style_text_font(_tag[i], &lv_font_montserrat_12, 0);
-        lv_obj_set_style_text_color(_tag[i], col(kColorTagType), 0);
+        lv_label_set_recolor(_tag[i], true);   // per-line colour via #RRGGBB ...#
         lv_label_set_text(_tag[i], "");
         hide(_tag[i]);
     }
@@ -297,12 +297,19 @@ void RadarFace::update(const adsb::Aircraft* list, size_t n) {
             } else hide(_vec[s]);
         } else hide(_vec[s]);
 
-        // tag: callsign / type / alt
-        char txt[32];
+        // tag: callsign (white) / type (amber) / altitude (cyan), one
+        // recolour-markup label — "#RRGGBB text#" per line.
+        char txt[80];
         int off = 0;
-        if (ac.callsign[0]) off += snprintf(txt + off, sizeof(txt) - off, "%s", ac.callsign);
-        if (ac.type[0])     off += snprintf(txt + off, sizeof(txt) - off, "%s%s", off ? "\n" : "", ac.type);
-        if (ac.alt[0])      off += snprintf(txt + off, sizeof(txt) - off, "%s%s", off ? "\n" : "", ac.alt);
+        if (ac.callsign[0])
+            off += snprintf(txt + off, sizeof(txt) - off, "#%06X %s#",
+                            (unsigned)(kColorLabel & 0xFFFFFF), ac.callsign);
+        if (ac.type[0])
+            off += snprintf(txt + off, sizeof(txt) - off, "%s#%06X %s#",
+                            off ? "\n" : "", (unsigned)(kColorTagType & 0xFFFFFF), ac.type);
+        if (ac.alt[0])
+            off += snprintf(txt + off, sizeof(txt) - off, "%s#%06X %s#",
+                            off ? "\n" : "", (unsigned)(kColorTagAltitude & 0xFFFFFF), ac.alt);
 
         int maxlen = (int)strlen(ac.callsign);
         maxlen = std::max(maxlen, (int)strlen(ac.type));
