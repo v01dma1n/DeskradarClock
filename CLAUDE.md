@@ -62,11 +62,18 @@ are ported from the desktop prototype's `*_theme.py`. Keep the constants
 in sync with the prototype when its design changes.
 
 ## Stubbed — what to build next
-- `DispDriverGc9a01Deskradar::buildRadarScreen()` — real radar draw
-  (grid bg image, pooled aircraft objects, runways, rim dots).
 - `DispDriverGc9a01Deskradar::buildClockScreen()` — flip-dot rendering
-  (5x7 dot glyphs, `lv_canvas` per row, left-to-right wipe).
-- Both currently draw placeholders (plain HH:MM label, rings + N/S/E/W).
+  (5x7 dot glyphs, `lv_canvas` per row, left-to-right wipe). Currently a
+  plain HH:MM label + rotating info label.
+- The radar view (`radar_face.cpp`) IS built — grid, pooled heading
+  triangles / speed vectors / tags (decluttered), rim dots, runway
+  overlay from the embedded DB. Not yet run on glass. Aircraft objects
+  are full-screen `lv_line`s (fine at the 3s ADS-B cadence; tight bboxes
+  if ever faster). Tags are single-colour for now.
+- ADS-B fetch is synchronous on the app loop (10s timeout) — move to its
+  own task before production.
+- Seconds ring repaints incrementally (only the 1-2 dots that change per
+  second) — do NOT revert to redrawing all 60 per tick.
 
 ## Conventions (from TemporalAnomalyClock)
 - Base class names (BaseConfig, BaseNtpClockApp, IDisplayDriver, ...)

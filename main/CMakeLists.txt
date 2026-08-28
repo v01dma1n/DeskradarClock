@@ -7,6 +7,7 @@ idf_component_register(
         "deskradar_clock_preferences.cpp"
         "deskradar_clock_access_point_manager.cpp"
         "disp_driver_gc9a01_deskradar.cpp"
+        "radar_face.cpp"
         "radar_range.cpp"
         "radar_math.cpp"
         "view_controller.cpp"

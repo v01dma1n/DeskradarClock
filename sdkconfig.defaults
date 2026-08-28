@@ -52,3 +52,9 @@ CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
 # default (header/footer). 18: boot status text.
 CONFIG_LV_FONT_MONTSERRAT_12=y
 CONFIG_LV_FONT_MONTSERRAT_18=y
+# Use the system heap for LVGL objects instead of a fixed 64 KB pool —
+# the radar/clock faces create a few hundred pooled objects and the C3
+# has plenty of heap free after WiFi.
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y

@@ -196,42 +196,13 @@ void DispDriverGc9a01Deskradar::buildClockScreen() {
     buildSecondsRing(_clockScreen, _clockSecDots);
 }
 
-// TODO(face): port radar_display.cpp from .reference/ — grid as a
-// generated 240x240 RGB565 background image (scripts/gen_radar_bg.py),
-// pooled lv_line heading triangles + lv_line speed vectors + lv_label tags
-// for <= kMaxAircraft, runway_overlay.cpp lines from large_airports_data,
-// beyond-ring rim dots. For now: rings + N/S/E/W + a count label.
+// The radar view: static grid + pooled aircraft/runway objects live in
+// RadarFace (radar_face.cpp, ported from
+// .reference/ESP32-Plane-Radar/src/ui/radar_display.cpp). The seconds
+// ring is added on top for continuity with the clock face.
 void DispDriverGc9a01Deskradar::buildRadarScreen() {
     _radarScreen = lv_obj_create(nullptr);
-    lv_obj_set_style_bg_color(_radarScreen, hex(radar::kColorBackground), 0);
-
-    for (int i = 1; i <= radar::kRingCount; ++i) {
-        const int rr = (radar::kGridOuterRadius * i) / radar::kRingCount;
-        lv_obj_t* ring = lv_obj_create(_radarScreen);
-        lv_obj_remove_style_all(ring);
-        lv_obj_set_size(ring, rr * 2, rr * 2);
-        lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_border_width(ring, 1, 0);
-        lv_obj_set_style_border_color(ring, hex(radar::kColorGrid), 0);
-        lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
-        lv_obj_align(ring, LV_ALIGN_CENTER, 0, 0);
-    }
-    const char* card[4] = {"N", "S", "E", "W"};
-    const lv_align_t al[4] = {LV_ALIGN_TOP_MID, LV_ALIGN_BOTTOM_MID,
-                              LV_ALIGN_RIGHT_MID, LV_ALIGN_LEFT_MID};
-    for (int i = 0; i < 4; ++i) {
-        lv_obj_t* l = lv_label_create(_radarScreen);
-        lv_obj_set_style_text_color(l, lv_color_white(), 0);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-        lv_label_set_text(l, card[i]);
-        lv_obj_align(l, al[i], 0, 0);
-    }
-    _radarInfoLabel = lv_label_create(_radarScreen);
-    lv_obj_set_style_text_color(_radarInfoLabel, hex(radar::kColorGrid), 0);
-    lv_obj_set_style_text_font(_radarInfoLabel, &lv_font_montserrat_12, 0);
-    lv_label_set_text(_radarInfoLabel, "");
-    lv_obj_align(_radarInfoLabel, LV_ALIGN_CENTER, 0, 40);
-
+    _radar.build(_radarScreen);
     buildSecondsRing(_radarScreen, _radarSecDots);
 }
 
@@ -306,6 +277,23 @@ void DispDriverGc9a01Deskradar::uiTimerCb(lv_timer_t* t) {
     static_cast<DispDriverGc9a01Deskradar*>(lv_timer_get_user_data(t))->onUiTick();
 }
 
+void DispDriverGc9a01Deskradar::paintSecondsRing(int sec) {
+    auto set = [&](int i, uint32_t c) {
+        lv_color_t col = hex(c);
+        if (_clockSecDots[i]) lv_obj_set_style_bg_color(_clockSecDots[i], col, 0);
+        if (_radarSecDots[i]) lv_obj_set_style_bg_color(_radarSecDots[i], col, 0);
+    };
+    if (_lastSec < 0 || sec < _lastSec) {          // first paint / minute wrap
+        for (int i = 0; i < clockface::kSecondsDotCount; ++i)
+            set(i, i < sec ? clockface::kSecondsLit
+                 : i == sec ? clockface::kSecondsHead : clockface::kSecondsDim);
+        return;
+    }
+    for (int i = _lastSec + 1; i <= sec; ++i) set(i, clockface::kSecondsLit);
+    set(_lastSec, clockface::kSecondsLit);
+    set(sec, clockface::kSecondsHead);
+}
+
 void DispDriverGc9a01Deskradar::onUiTick() {
     // boot / status text
     if (_statusDirty && _statusLabel) {
@@ -330,20 +318,23 @@ void DispDriverGc9a01Deskradar::onUiTick() {
 
     if (!_showingFace) return;
 
-    // seconds ring (both screens)
     time_t now = time(nullptr);
     struct tm tmv;
     localtime_r(&now, &tmv);
     const int sec = tmv.tm_sec;
-    for (int i = 0; i < clockface::kSecondsDotCount; ++i) {
-        uint32_t c = (i < sec) ? clockface::kSecondsLit
-                   : (i == sec) ? clockface::kSecondsHead
-                   : clockface::kSecondsDim;
-        if (_clockSecDots[i]) lv_obj_set_style_bg_color(_clockSecDots[i], hex(c), 0);
-        if (_radarSecDots[i]) lv_obj_set_style_bg_color(_radarSecDots[i], hex(c), 0);
+
+    // Seconds ring — only recolour the dots that actually change (2 per
+    // second normally, all 60 once a minute on the wrap). Recolouring all
+    // 60 every tick would invalidate a near-full-screen ring 10x/s — the
+    // "animated full-face redraw shows a wave" trap from the round-display
+    // lessons.
+    if (sec != _lastSec) {
+        paintSecondsRing(sec);
+        _lastSec = sec;
     }
 
     // --- placeholder clock face ---
+    if (tmv.tm_min != _lastMin) { _lastMin = tmv.tm_min; _clockDirty = true; }
     if (_clockDirty) {
         _clockDirty = false;
         int hh = tmv.tm_hour;
@@ -383,13 +374,9 @@ void DispDriverGc9a01Deskradar::onUiTick() {
         lv_label_set_text(_clockInfoLabel, info);
     }
 
-    // --- placeholder radar face ---
+    // --- radar face ---
     if (_radarDirty) {
         _radarDirty = false;
-        char rbuf[32];
-        char rlabel[12];
-        radar::formatCurrentRing3Label(rlabel, sizeof(rlabel));
-        snprintf(rbuf, sizeof(rbuf), "%s  %u ac", rlabel, (unsigned)_acCount);
-        lv_label_set_text(_radarInfoLabel, rbuf);
+        _radar.update(_aircraft, _acCount);
     }
 }
