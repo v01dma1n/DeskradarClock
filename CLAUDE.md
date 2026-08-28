@@ -69,18 +69,20 @@ in sync with the prototype when its design changes.
   3-point lines, not filled. Tags single-colour for now.
 - **Clock** (`flip_board.cpp` + `flipdot_font.cpp`): 5x7 dot-matrix
   `HH:MM` and a rotating info row on two `lv_canvas`es (static ~21KB
-  buffers), redrawn only on string change. Header/footer are plain amber
-  labels. **No flip wipe yet** — instant redraw.
+  buffers). A cell whose target changes does a left-to-right flip wipe
+  (column-by-column split, staggered per cell) driven by a private
+  ~33ms `lv_timer` that does nothing while every cell is settled. First
+  draw after boot is instant. Header/footer are plain amber labels.
 - Seconds ring repaints incrementally (only the 1-2 dots that change per
   second) — do NOT revert to redrawing all 60 per tick.
 - Not yet run on glass. `CONFIG_LV_USE_CLIB_MALLOC=y` (LVGL from the
   system heap).
 
 ## What to build next
-- flip wipe animation (per-frame canvas redraw, advancing split).
 - ADS-B fetch on its own FreeRTOS task (synchronous on the app loop now,
   10s timeout).
 - 3-colour aircraft tags.
+- sweep-line experiment; enclosure.
 
 ## Conventions (from TemporalAnomalyClock)
 - Base class names (BaseConfig, BaseNtpClockApp, IDisplayDriver, ...)

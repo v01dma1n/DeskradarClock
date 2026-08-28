@@ -4,12 +4,14 @@
 // (HH:MM + a rotating info row) rendered as 5x7 dot-matrix cells, plus a
 // plain-text amber header (airport / "LOCAL TIME") and footer (date).
 //
-// The left-to-right flip wipe on a digit change is NOT implemented yet —
-// the canvas is redrawn instantly (the clock only changes once a minute).
-// The seconds ring is drawn by the driver, shared with the radar view.
+// A cell whose target character changes animates a left-to-right wipe
+// (new pattern behind the sweep, old ahead) over kFlipRippleMs, cells
+// staggered by kFlipCellStaggerMs so HH:MM "runs". Driven by a private
+// ~30 ms lv_timer that does nothing while every cell is settled.
 //
-// update() runs in the LVGL timer context (the driver's onUiTick), so no
-// extra lvgl_port lock is taken.
+// update() runs in the LVGL timer context (the driver's onUiTick); the
+// animation timer runs in the same LVGL task context — no extra
+// lvgl_port lock is taken here.
 
 #pragma once
 
@@ -29,13 +31,40 @@ public:
                 float tempF, int humidity, bool wxValid, uint32_t planeCount);
 
 private:
-    void drawRow(lv_obj_t* canvas, const char* text, float pitch, float dotR);
+    static constexpr int kMaxCells = 9;
+
+    struct Cell {
+        char    shown = ' ';
+        char    target = ' ';
+        int32_t elapsedMs = 0;
+        bool    anim = false;
+        float   progress() const;
+    };
+    struct Row {
+        Cell cells[kMaxCells];
+        int  count = 0;
+    };
+
+    void setRowText(Row& row, const char* text);
+    bool tickRow(Row& row, uint32_t dtMs);          // returns true if still animating
+    void renderRow(lv_obj_t* canvas, const Row& row, float pitch, float dotR);
+
+    static void animTimerCb(lv_timer_t* t);
+    void onAnimTick();
 
     lv_obj_t* _parent    = nullptr;
     lv_obj_t* _headLabel = nullptr;
     lv_obj_t* _footLabel = nullptr;
     lv_obj_t* _timeCanvas = nullptr;
     lv_obj_t* _infoCanvas = nullptr;
+    lv_timer_t* _animTimer = nullptr;
+
+    Row _timeRow;
+    Row _infoRow;
+    bool _timeAnimActive = false;
+    bool _infoAnimActive = false;
+    bool _firstDraw = true;
+    int64_t _lastAnimMs = 0;
 
     char _shownTime[8]  = {};
     char _shownInfo[16] = {};
@@ -44,5 +73,4 @@ private:
 
     uint32_t _infoIdx = 0;
     int64_t  _infoSinceMs = 0;
-    int      _lastMin = -1;
 };

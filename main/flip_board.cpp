@@ -27,7 +27,7 @@ const char* const kWeekday[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"
 
 lv_color_t col(uint32_t rgb) { return lv_color_hex(rgb); }
 
-void fillDot(lv_obj_t* canvas, int cx, int cy, int r, lv_color_t c, lv_coord_t w, lv_coord_t h) {
+void fillDot(lv_obj_t* canvas, int cx, int cy, int r, lv_color_t c, int w, int h) {
     const int r2 = r * r;
     for (int dy = -r; dy <= r; ++dy) {
         for (int dx = -r; dx <= r; ++dx) {
@@ -39,18 +39,23 @@ void fillDot(lv_obj_t* canvas, int cx, int cy, int r, lv_color_t c, lv_coord_t w
     }
 }
 
-// Centre `src` into a fixed `cells`-wide field (blank-padded both sides).
-void centre(char* dst, size_t dstsz, const char* src, int cells) {
+// Centre `src` into a fixed `cells`-wide blank-padded field.
+void centre(char* dst, const char* src, int cells) {
     int len = (int)strlen(src);
     if (len > cells) len = cells;
     memset(dst, ' ', cells);
     dst[cells] = '\0';
-    const int start = (cells - len) / 2;
-    memcpy(dst + start, src, len);
-    (void)dstsz;
+    memcpy(dst + (cells - len) / 2, src, len);
 }
 
 }  // namespace
+
+float FlipBoard::Cell::progress() const {
+    if (!anim) return 1.0f;
+    if (elapsedMs <= 0) return 0.0f;
+    const float p = (float)elapsedMs / (float)clockface::kFlipRippleMs;
+    return p > 1.0f ? 1.0f : p;
+}
 
 void FlipBoard::build(lv_obj_t* parent) {
     _parent = parent;
@@ -79,18 +84,54 @@ void FlipBoard::build(lv_obj_t* parent) {
     lv_canvas_set_buffer(_infoCanvas, s_infoBuf, kInfoW, kInfoH, LV_COLOR_FORMAT_RGB565);
     lv_canvas_fill_bg(_infoCanvas, col(kBoardBg), LV_OPA_COVER);
     lv_obj_align(_infoCanvas, LV_ALIGN_CENTER, 0, kInfoRowCenterY - 120);
+
+    _timeRow.count = kTimeCells;
+    _infoRow.count = kInfoCellCount;
+
+    _animTimer = lv_timer_create(animTimerCb, 33, this);
+    _lastAnimMs = esp_timer_get_time() / 1000;
 }
 
-void FlipBoard::drawRow(lv_obj_t* canvas, const char* text, float pitch, float dotR) {
+void FlipBoard::setRowText(Row& row, const char* text) {
+    for (int i = 0; i < row.count; ++i) {
+        const char ch = text[i] ? text[i] : ' ';
+        if (ch == row.cells[i].target) continue;
+        row.cells[i].target = ch;
+        if (_firstDraw) {
+            row.cells[i].shown = ch;
+            row.cells[i].anim = false;
+        } else {
+            row.cells[i].elapsedMs = -i * clockface::kFlipCellStaggerMs;
+            row.cells[i].anim = true;
+        }
+    }
+}
+
+bool FlipBoard::tickRow(Row& row, uint32_t dtMs) {
+    bool active = false;
+    for (int i = 0; i < row.count; ++i) {
+        Cell& c = row.cells[i];
+        if (!c.anim) continue;
+        c.elapsedMs += (int32_t)dtMs;
+        if (c.elapsedMs >= clockface::kFlipRippleMs) {
+            c.shown = c.target;
+            c.anim = false;
+        } else {
+            active = true;
+        }
+    }
+    return active;
+}
+
+void FlipBoard::renderRow(lv_obj_t* canvas, const Row& row, float pitch, float dotR) {
     const bool isTime = (canvas == _timeCanvas);
     const int w = isTime ? kTimeW : kInfoW;
     const int h = isTime ? kTimeH : kInfoH;
+    const int gap = isTime ? kDigitCellGap : kInfoCellGap;
     lv_canvas_fill_bg(canvas, col(kBoardBg), LV_OPA_COVER);
 
     const int cellW = (int)(flipdot::COLS * pitch);
-    const int gap = isTime ? kDigitCellGap : kInfoCellGap;
-    const int nCells = isTime ? kTimeCells : kInfoCellCount;
-    const int total = nCells * cellW + (nCells - 1) * gap;
+    const int total = row.count * cellW + (row.count - 1) * gap;
     int x0 = (w - total) / 2;
     const int y0 = (h - (int)(flipdot::ROWS * pitch)) / 2;
 
@@ -99,18 +140,50 @@ void FlipBoard::drawRow(lv_obj_t* canvas, const char* text, float pitch, float d
     const int litR = (int)lroundf(dotR);
     const int dimR = (int)lroundf(dotR * 0.5f);
 
-    for (int i = 0; i < nCells && text[i]; ++i) {
-        const uint8_t* g = flipdot::glyph(text[i]);
+    for (int i = 0; i < row.count; ++i) {
+        const Cell& cell = row.cells[i];
+        const float p = cell.progress();
+        const int splitX = (int)(p * cellW);   // left of this = new glyph
+        const uint8_t* gNew = flipdot::glyph(cell.target);
+        const uint8_t* gOld = flipdot::glyph(cell.shown);
+
         for (int c = 0; c < flipdot::COLS; ++c) {
+            const int localX = (int)((c + 0.5f) * pitch);
+            const uint8_t* g = (localX < splitX) ? gNew : gOld;
+            const int cx = x0 + localX;
             for (int r = 0; r < flipdot::ROWS; ++r) {
                 const bool on = g[c] & (1 << r);
-                const int cx = x0 + (int)((c + 0.5f) * pitch);
                 const int cy = y0 + (int)((r + 0.5f) * pitch);
                 if (on) fillDot(canvas, cx, cy, litR, lit, w, h);
                 else    fillDot(canvas, cx, cy, dimR, dim, w, h);
             }
         }
         x0 += cellW + gap;
+    }
+    lv_obj_invalidate(canvas);
+}
+
+void FlipBoard::animTimerCb(lv_timer_t* t) {
+    static_cast<FlipBoard*>(lv_timer_get_user_data(t))->onAnimTick();
+}
+
+void FlipBoard::onAnimTick() {
+    // Keep the clock current every tick so the first animation after a
+    // long idle sees a ~33 ms dt, not the whole idle span (which would
+    // settle every cell instantly and skip the wipe).
+    const int64_t now = esp_timer_get_time() / 1000;
+    const uint32_t dt = (uint32_t)(now - _lastAnimMs);
+    _lastAnimMs = now;
+
+    if (!_timeAnimActive && !_infoAnimActive) return;
+
+    if (_timeAnimActive) {
+        _timeAnimActive = tickRow(_timeRow, dt);
+        renderRow(_timeCanvas, _timeRow, kDigitDotPitch, kDigitDotRadius);
+    }
+    if (_infoAnimActive) {
+        _infoAnimActive = tickRow(_infoRow, dt);
+        renderRow(_infoCanvas, _infoRow, kInfoDotPitch, kInfoDotRadius);
     }
 }
 
@@ -127,7 +200,9 @@ void FlipBoard::update(bool use24h, bool celsius, const char* airport,
     snprintf(t, sizeof(t), use24h ? "%02d:%02d" : "%2d:%02d", hh, tmv.tm_min);
     if (strcmp(t, _shownTime) != 0) {
         strcpy(_shownTime, t);
-        drawRow(_timeCanvas, t, kDigitDotPitch, kDigitDotRadius);
+        setRowText(_timeRow, t);
+        if (_firstDraw) renderRow(_timeCanvas, _timeRow, kDigitDotPitch, kDigitDotRadius);
+        else _timeAnimActive = true;
     }
 
     // --- info row rotation ---
@@ -136,7 +211,6 @@ void FlipBoard::update(bool use24h, bool celsius, const char* airport,
         _infoSinceMs = nowMs;
         _infoIdx++;
     }
-    // enabled fields: TEMP, HUMID (only if wx), DATE, PLANES
     static const char* kAll[4] = {"TEMP", "HUMID", "DATE", "PLANES"};
     const char* enabled[4];
     int nEnabled = 0;
@@ -158,13 +232,17 @@ void FlipBoard::update(bool use24h, bool celsius, const char* airport,
                  planeCount == 1 ? "" : "S");
 
     char info[kInfoCellCount + 1];
-    centre(info, sizeof(info), val, kInfoCellCount);
+    centre(info, val, kInfoCellCount);
     if (strcmp(info, _shownInfo) != 0) {
         strcpy(_shownInfo, info);
-        drawRow(_infoCanvas, info, kInfoDotPitch, kInfoDotRadius);
+        setRowText(_infoRow, info);
+        if (_firstDraw) renderRow(_infoCanvas, _infoRow, kInfoDotPitch, kInfoDotRadius);
+        else _infoAnimActive = true;
     }
 
-    // --- header / footer ---
+    _firstDraw = false;
+
+    // --- header / footer (plain labels, no wipe) ---
     const char* head = (airport && airport[0]) ? airport : "LOCAL TIME";
     if (strcmp(head, _shownHead) != 0) {
         strncpy(_shownHead, head, sizeof(_shownHead) - 1);
