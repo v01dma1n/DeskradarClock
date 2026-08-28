@@ -14,13 +14,17 @@
 
 #include "ESP32NTPClock.h"
 
+// Every PREF_STRING buffer MUST be MAX_PREF_STRING_LEN bytes — the portal's
+// applyFormBody() strncpy's MAX_PREF_STRING_LEN-1 into str_pref regardless
+// of the field's real width and NUL-terminates at [MAX_PREF_STRING_LEN-1].
+// A shorter buffer gets its trailing struct fields zeroed on save.
 struct DeskradarConfig : public BaseConfig {
     char owmApiKey[MAX_PREF_STRING_LEN];
     char owmCity[MAX_PREF_STRING_LEN];   // e.g. "South Plainfield,NJ,US"
-    char airport[16];                    // ICAO shown in the board header, e.g. "KEWR"
+    char airport[MAX_PREF_STRING_LEN];   // ICAO shown in the board header, e.g. "KEWR"
 
-    char latitude[20];                   // decimal degrees, e.g. "40.5798"
-    char longitude[20];                  // decimal degrees, e.g. "-74.4116"
+    char latitude[MAX_PREF_STRING_LEN];  // decimal degrees, e.g. "40.5798"
+    char longitude[MAX_PREF_STRING_LEN]; // decimal degrees, e.g. "-74.4116"
 
     int32_t rangeIndex;                  // 0..3 -> 5 / 10 / 15 / 25 km ring
     int32_t useMiles;                    // 0 = km / degC, 1 = miles / degF
