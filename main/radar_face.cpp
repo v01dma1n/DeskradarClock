@@ -217,7 +217,8 @@ void RadarFace::rebuildRunways() {
     }
     for (int i = lineN; i < kRunwaySlots; ++i) hide(_rwy[i]);
     for (int i = labelN; i < kRunwayLabelSlots; ++i) hide(_rwyLabel[i]);
-    ESP_LOGD(TAG, "runways: %d lines, %d labels (radius %.1f km)", lineN, labelN, radiusKm);
+    ESP_LOGD(TAG, "runways: %d lines, %d labels (radius %d km)", lineN, labelN,
+             (int)lroundf(radiusKm));
 }
 
 void RadarFace::update(const adsb::Aircraft* list, size_t n) {

@@ -24,7 +24,13 @@ CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 # bundled CA roots rather than shipping a pinned cert.
 CONFIG_ESP_TLS_INSECURE=n
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
-CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+# Free heap is tight once both LVGL faces are built (~37 KB). Let mbedTLS
+# allocate its record buffers only while a connection is live and free
+# them after, and shrink the (tiny, request-only) outbound buffer.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
+CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y
 
 # --- SNTP ----------------------------------------------------------------
 CONFIG_LWIP_SNTP_MAX_SERVERS=3

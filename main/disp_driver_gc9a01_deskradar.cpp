@@ -93,8 +93,12 @@ void DispDriverGc9a01Deskradar::begin() {
     lvgl_port_display_cfg_t disp_cfg = {};
     disp_cfg.io_handle = _ioHandle;
     disp_cfg.panel_handle = _panelHandle;
-    disp_cfg.buffer_size = LCD_H_RES * 40;
-    disp_cfg.double_buffer = true;
+    // Single 240x30 partial buffer (~14 KB) rather than a double 240x40
+    // (~38 KB) — heap is tight once both faces are built, and the TLS
+    // handshake to adsb.fi needs a contiguous block. More flush
+    // round-trips is an acceptable trade at these redraw cadences.
+    disp_cfg.buffer_size = LCD_H_RES * 30;
+    disp_cfg.double_buffer = false;
     disp_cfg.hres = LCD_H_RES;
     disp_cfg.vres = LCD_V_RES;
     disp_cfg.monochrome = false;
@@ -143,21 +147,26 @@ void DispDriverGc9a01Deskradar::buildBootScreen() {
     lv_obj_align(_versionLabel, LV_ALIGN_BOTTOM_MID, 0, -18);
 }
 
-void DispDriverGc9a01Deskradar::buildSecondsRing(lv_obj_t* screen, lv_obj_t** dots) {
-    for (int i = 0; i < clockface::kSecondsDotCount; ++i) {
-        const float ang = (-90.0f + i * 6.0f) * 0.01745329252f;
-        const int x = radar::kCenterX + (int)lroundf(cosf(ang) * clockface::kSecondsRingRadius);
-        const int y = radar::kCenterY + (int)lroundf(sinf(ang) * clockface::kSecondsRingRadius);
-        lv_obj_t* d = lv_obj_create(screen);
-        lv_obj_remove_style_all(d);
-        const int r = (int)lroundf(clockface::kSecondsDotRadius * 2.0f);
-        lv_obj_set_size(d, r, r);
-        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(d, hex(clockface::kSecondsDim), 0);
-        lv_obj_set_pos(d, x - r / 2, y - r / 2);
-        dots[i] = d;
-    }
+// One lv_arc per screen instead of 60 lv_obj dots — the dot ring cost
+// ~20 KB of heap across both screens, which is the difference between
+// the TLS handshake to adsb.fi succeeding or not. The arc sweeps from
+// 12 o'clock as the seconds tick.
+lv_obj_t* DispDriverGc9a01Deskradar::buildSecondsArc(lv_obj_t* screen) {
+    lv_obj_t* arc = lv_arc_create(screen);
+    const int d = clockface::kSecondsRingRadius * 2;
+    lv_obj_set_size(arc, d, d);
+    lv_obj_center(arc);
+    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);
+    lv_arc_set_rotation(arc, 270);
+    lv_arc_set_bg_angles(arc, 0, 360);
+    lv_arc_set_range(arc, 0, 60);
+    lv_arc_set_value(arc, 0);
+    lv_obj_set_style_arc_width(arc, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(arc, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(arc, hex(clockface::kSecondsDim), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(arc, hex(clockface::kSecondsLit), LV_PART_INDICATOR);
+    return arc;
 }
 
 // The flip-dot clock view lives in FlipBoard (flip_board.cpp), ported
@@ -166,7 +175,7 @@ void DispDriverGc9a01Deskradar::buildSecondsRing(lv_obj_t* screen, lv_obj_t** do
 void DispDriverGc9a01Deskradar::buildClockScreen() {
     _clockScreen = lv_obj_create(nullptr);
     _flip.build(_clockScreen);
-    buildSecondsRing(_clockScreen, _clockSecDots);
+    _clockSecArc = buildSecondsArc(_clockScreen);
 }
 
 // The radar view: static grid + pooled aircraft/runway objects live in
@@ -176,7 +185,7 @@ void DispDriverGc9a01Deskradar::buildClockScreen() {
 void DispDriverGc9a01Deskradar::buildRadarScreen() {
     _radarScreen = lv_obj_create(nullptr);
     _radar.build(_radarScreen);
-    buildSecondsRing(_radarScreen, _radarSecDots);
+    _radarSecArc = buildSecondsArc(_radarScreen);
 }
 
 // --- IDisplayDriver text bridge ------------------------------------------
@@ -251,20 +260,8 @@ void DispDriverGc9a01Deskradar::uiTimerCb(lv_timer_t* t) {
 }
 
 void DispDriverGc9a01Deskradar::paintSecondsRing(int sec) {
-    auto set = [&](int i, uint32_t c) {
-        lv_color_t col = hex(c);
-        if (_clockSecDots[i]) lv_obj_set_style_bg_color(_clockSecDots[i], col, 0);
-        if (_radarSecDots[i]) lv_obj_set_style_bg_color(_radarSecDots[i], col, 0);
-    };
-    if (_lastSec < 0 || sec < _lastSec) {          // first paint / minute wrap
-        for (int i = 0; i < clockface::kSecondsDotCount; ++i)
-            set(i, i < sec ? clockface::kSecondsLit
-                 : i == sec ? clockface::kSecondsHead : clockface::kSecondsDim);
-        return;
-    }
-    for (int i = _lastSec + 1; i <= sec; ++i) set(i, clockface::kSecondsLit);
-    set(_lastSec, clockface::kSecondsLit);
-    set(sec, clockface::kSecondsHead);
+    if (_clockSecArc) lv_arc_set_value(_clockSecArc, sec);
+    if (_radarSecArc) lv_arc_set_value(_radarSecArc, sec);
 }
 
 void DispDriverGc9a01Deskradar::onUiTick() {

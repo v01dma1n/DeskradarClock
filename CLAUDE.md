@@ -75,14 +75,30 @@ in sync with the prototype when its design changes.
   (column-by-column split, staggered per cell) driven by a private
   ~33ms `lv_timer` that does nothing while every cell is settled. First
   draw after boot is instant. Header/footer are plain amber labels.
-- Seconds ring repaints incrementally (only the 1-2 dots that change per
-  second) — do NOT revert to redrawing all 60 per tick.
-- Not yet run on glass. `CONFIG_LV_USE_CLIB_MALLOC=y` (LVGL from the
-  system heap).
+- Seconds ring = one `lv_arc` per screen (`paintSecondsRing` sets its
+  value each second). Was 60 `lv_obj` dots ×2 screens — cost ~20 KB of
+  heap, which broke the adsb.fi TLS handshake.
+- **Runs on hardware** (2026-08-28): boots to RUNNING_NORMAL, weather +
+  ADS-B both fetch, ~77 KB free heap once both faces are built.
+
+## Hardware-bring-up gotchas (learned the hard way, 2026-08-28)
+- **No `%f` in printf** — newlib `_dtoa_r` traps (Breakpoint panic) on
+  this MCU. `adsb_manager.cpp::fmtFixed` formats coords from integers.
+- **The ADS-B fetch has its own 10 KB task** (`AdsbManager::start()`) —
+  a TLS handshake overflowed the 8 KB app loop stack. `APP_TASK_STACK`
+  bumped to 10240 for the (engine) weather fetch which still runs in
+  `loop()`. The `Aircraft buf[64]` the app snapshots into is `static`.
+- **Memory diet to fit the TLS handshake** (~40 KB peak): seconds-ring
+  arc (above), single 240x30 LVGL draw buffer (not double 240x40),
+  `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`, CMN (not FULL) cert bundle,
+  `CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096`. Don't undo without
+  re-checking the fetch.
+- `CONFIG_LV_USE_CLIB_MALLOC=y` — LVGL from the system heap.
+- Panel + boot text confirmed right-reading; face visuals + `mirror_x`
+  on a true cold boot still to be eyeballed.
 
 ## What to build next
-- ADS-B fetch on its own FreeRTOS task (synchronous on the app loop now,
-  10s timeout).
+- Eyeball the face visuals; retune `clock_theme.h` on the panel.
 - sweep-line experiment; enclosure.
 
 ## Conventions (from TemporalAnomalyClock)

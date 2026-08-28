@@ -5,6 +5,8 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 
+#include "freertos/task.h"
+
 #include "cJSON.h"
 
 #include <cmath>
@@ -86,23 +88,47 @@ AdsbManager::AdsbManager(std::function<bool()> okToFetch,
       _showGround(std::move(showGround)),
       _mutex(xSemaphoreCreateMutex()) {}
 
-void AdsbManager::update() {
-    if (!_ok || !_ok()) return;
-    const int64_t nowMs = esp_timer_get_time() / 1000;
-    if (nowMs - _lastFetchMs < (int64_t)kFetchIntervalMs) return;
-    _lastFetchMs = nowMs;
-    fetchOnce();
+void AdsbManager::start() {
+    xTaskCreate(taskTramp, "adsb", 10240, this, 4, nullptr);
+}
+
+void AdsbManager::taskTramp(void* arg) {
+    static_cast<AdsbManager*>(arg)->taskLoop();
+}
+
+void AdsbManager::taskLoop() {
+    for (;;) {
+        if (_ok && _ok()) fetchOnce();
+        vTaskDelay(pdMS_TO_TICKS(kFetchIntervalMs));
+    }
+}
+
+// Format `deg` with `decimals` fixed places WITHOUT printf %f — newlib's
+// _dtoa_r has been seen to trap on this MCU. Integer maths only.
+static void fmtFixed(char* buf, size_t n, double deg, int decimals) {
+    long scale = 1;
+    for (int i = 0; i < decimals; ++i) scale *= 10;
+    long v = lround(deg * (double)scale);
+    long ip = v / scale;
+    long fp = v < 0 ? -(v % scale) : (v % scale);
+    const char* sign = (v < 0 && ip == 0) ? "-" : "";
+    snprintf(buf, n, "%s%ld.%0*ld", sign, ip, decimals, fp);
 }
 
 void AdsbManager::fetchOnce() {
     const double lat = _lat ? _lat() : 0.0;
     const double lon = _lon ? _lon() : 0.0;
-    const float distNm = (_radiusKm ? _radiusKm() : 20.0f) / kKmPerNm;
+    const double distNm = (_radiusKm ? (double)_radiusKm() : 20.0) / kKmPerNm;
+
+    char latS[16], lonS[16], distS[16];
+    fmtFixed(latS, sizeof(latS), lat, 6);
+    fmtFixed(lonS, sizeof(lonS), lon, 6);
+    fmtFixed(distS, sizeof(distS), distNm, 1);
 
     char url[160];
     snprintf(url, sizeof(url),
-             "https://opendata.adsb.fi/api/v3/lat/%.6f/lon/%.6f/dist/%.1f",
-             lat, lon, distNm);
+             "https://opendata.adsb.fi/api/v3/lat/%s/lon/%s/dist/%s",
+             latS, lonS, distS);
 
     std::string body;
     body.reserve(8 * 1024);

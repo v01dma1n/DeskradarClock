@@ -40,7 +40,10 @@ public:
                 std::function<float()> fetchRadiusKm,
                 std::function<bool()> showGround);
 
-    void update();   // call every app loop() tick
+    // Spawn the fetch task. The TLS handshake to adsb.fi needs more stack
+    // than the app loop has, so the fetch runs on its own generous stack
+    // rather than synchronously in loop().
+    void start();
 
     // Snapshot: copies up to kMaxAircraft into `out`, returns the count.
     size_t snapshot(Aircraft* out, size_t cap) const;
@@ -49,6 +52,8 @@ public:
 
 private:
     void fetchOnce();
+    static void taskTramp(void* arg);
+    void taskLoop();
 
     std::function<bool()>   _ok;
     std::function<double()> _lat;

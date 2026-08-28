@@ -18,7 +18,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-static constexpr int APP_TASK_STACK = 8192;
+// The weather TLS handshake (engine WeatherManager) runs synchronously in
+// loop() — bumped from 8192 for headroom. The ADS-B fetch has its own task.
+static constexpr int APP_TASK_STACK = 10240;
 static constexpr int APP_TASK_PRIO  = 5;
 
 static constexpr int DISPLAY_TASK_STACK = 4096;

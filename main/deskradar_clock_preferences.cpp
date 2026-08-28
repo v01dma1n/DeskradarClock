@@ -77,8 +77,8 @@ void DeskradarClockPreferences::dumpPreferences() {
     LOGDBG("Pref=%s: %s", KEY_OWM_KEY,  config.owmApiKey[0] ? "(set)" : "(empty)");
     LOGDBG("Pref=%s: %s", KEY_OWM_CITY, config.owmCity);
     LOGDBG("Pref=%s: %s", KEY_AIRPORT,  config.airport);
-    LOGDBG("Pref=%s: %.5f", KEY_LAT_E7, lat());
-    LOGDBG("Pref=%s: %.5f", KEY_LON_E7, lon());
+    LOGDBG("Pref=%s: %d (e7)", KEY_LAT_E7, (int)config.radarLatE7);
+    LOGDBG("Pref=%s: %d (e7)", KEY_LON_E7, (int)config.radarLonE7);
     LOGDBG("Pref=%s: %d",   KEY_RANGE_IDX, (int)config.rangeIndex);
     LOGDBG("Pref=%s: %d",   KEY_USE_MILES, (int)config.useMiles);
     LOGDBG("Pref=%s: %d",   KEY_SHOW_RWYS, (int)config.showRunways);

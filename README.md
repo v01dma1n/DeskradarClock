@@ -15,29 +15,28 @@ here.
 
 ![clock](../../0_incubator/deskradar/docs/clock.png) ![radar](../../0_incubator/deskradar/docs/frame.png)
 
-## Status — both faces built (2026-08-28)
+## Status — running on hardware (2026-08-28)
 
-`idf.py build` succeeds (~1.6 MB, 49% of the factory partition free).
-**Build-verified only — no hardware attached yet.**
+Flashed to the JCZN board. Boots STARTUP_ANIM → WiFi → NTP → **RUNNING_NORMAL**;
+weather and ADS-B both fetch (`adsb: N aircraft` every ~5 s on its own task);
+~77 KB free heap once both faces are built. Panel + boot text confirmed
+right-reading. **Not yet eyeballed:** the two face visuals + the crossfade +
+`mirror_x` on a true cold boot.
 
-| Working | Next |
+| Working (on hardware) | Next |
 |---|---|
-| Project + 2 submodules + build files | flash + on-hardware bring-up (`mirror_x` on a true cold boot) |
-| App class, preferences, captive-portal fields | ADS-B fetch on its own task (currently synchronous on the app loop) |
-| Panel + LVGL bring-up (`disp_driver_gc9a01_deskradar`) | retune flip-dot cell geometry (`clock_theme.h`) on the real panel |
-| Boot/WiFi/NTP status text bridge → boot screen | sweep-line experiment |
-| `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | 3D-print enclosure |
-| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + tags (decluttered, 3-colour), beyond-ring rim dots, **runway overlay** from the embedded DB | |
-| **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`) with a **left-to-right flip wipe** on digit change (staggered per cell), rotating info row (temp / humidity / date / plane count), amber header + footer | |
-| Seconds ring on both screens (incremental repaint — only the 1–2 dots that change per second) | |
-| `radar_range` / `radar_math` (ported from `.reference/`) | |
-| `AdsbManager` — `esp_http_client` + cJSON, `opendata.adsb.fi/api/v3` | |
-| Embedded airport DB (1166 airports / 1706 runways) | |
-| `ViewController` (mode + dwell) | |
+| Boots to `RUNNING_NORMAL`, panel + boot text right-reading | eyeball the two face visuals + crossfade + flip |
+| `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | verify `mirror_x` on a true cold boot (unplug/replug) |
+| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + 3-colour decluttered tags, rim dots, **runway overlay** from the embedded DB | retune flip-dot cell geometry (`clock_theme.h`) on the panel |
+| **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`) with a per-cell left-to-right flip wipe, rotating info row, amber header + footer | sweep-line experiment; enclosure |
+| Seconds ring — one `lv_arc` per screen (was 60 dots ×2, cost ~20 KB of heap) | |
+| `AdsbManager` — `esp_http_client` + cJSON on **its own 10 KB task** (`opendata.adsb.fi/api/v3`) | |
+| `WeatherManager` (OWM) — works; runs in `loop()` (bumped `APP_TASK_STACK` to 10 KB) | |
+| Embedded airport DB (1166 airports / 1706 runways); `radar_range` / `radar_math` / `ViewController` | |
 
 Both faces are ports of the visually-verified desktop prototype
-(`radar_display.py` / `flip_board.py`, themselves from `MatixYo/ESP32-Plane-Radar`)
-but this LVGL port has not run on glass.
+(`radar_display.py` / `flip_board.py`, from `MatixYo/ESP32-Plane-Radar`); the
+LVGL rendering itself hasn't been eyeballed on glass yet.
 
 ## Layout
 
@@ -74,34 +73,39 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-First on-hardware bring-up to check: portal (`deskradar` AP → `http://192.168.4.1`)
-→ WiFi → NTP → boot text on the panel → the two placeholder screens crossfading
-every 5 s. Verify `mirror_x` on a true power-cycle (see CLAUDE.md).
+Portal: join the `deskradar` AP → `http://192.168.4.1` → home WiFi + timezone;
+optionally lat/lon (deg ×1e7), airport ICAO, OWM key + city. Save → reboots →
+connects → NTP → `RUNNING_NORMAL` → the two faces.
 
 ## Next steps
 
-1. **Flash it** (`idf.py -p /dev/ttyACM0 flash monitor`) — first bring-up: portal
-   → WiFi → NTP → boot text → the two faces crossfading every 5 s, radar with
-   live traffic + runways, clock flipping on the minute. Verify `mirror_x` on a
-   true power-cycle; watch heap headroom during the ADS-B fetch; retune the
-   flip-dot cell geometry (`clock_theme.h`) against the real panel.
-2. move the ADS-B fetch to its own FreeRTOS task (bounded blocking on the app
-   loop is fine for bring-up, not for production).
+1. **Eyeball the faces** on the panel — flip-dot `HH:MM` + info row + seconds
+   arc, radar grid + traffic + runways, the 5 s crossfade, the flip on the
+   minute. Retune `clock_theme.h` cell geometry to taste.
+2. Verify `mirror_x` on a genuine unplug/replug (an `idf.py flash` / EN reset is
+   not a valid test — see CLAUDE.md).
 3. sweep-line experiment (line + blip persistence — see the desktop prototype
    discussion).
 4. 3D-print enclosure (link `print3d/` to `~/print3d/` per the portfolio rule).
 
-### Notes for the next session
+### Implementation notes
 
+- **Memory is tight.** Once both faces are built there's ~77 KB free heap (was
+  37 KB before the diet). What made room: seconds ring 60 dots ×2 → one
+  `lv_arc` per screen; single 240×30 LVGL draw buffer (not double 240×40);
+  `CONFIG_MBEDTLS_DYNAMIC_BUFFER` + CMN cert bundle + 4 KB OUT buffer. Don't
+  undo these without checking the adsb.fi TLS handshake still succeeds.
+- **No `%f` in `printf`** anywhere — newlib's `_dtoa_r` trapped (Breakpoint) on
+  this MCU. `adsb_manager.cpp` formats the URL from integers (`fmtFixed`).
+- **The ADS-B fetch is its own task** (`AdsbManager::start()`, 10 KB stack) —
+  the TLS handshake overflowed the app loop's stack. The `Aircraft buf[64]` the
+  app hands to the driver is `static` (3 KB off the app stack).
 - **Radar** aircraft / runway / vector objects are full-screen (240×240)
-  `lv_line`s with absolute points — fine at the 3 s ADS-B cadence (one full
-  redraw per refresh); tight per-object bounding boxes only if it ever needs to
-  be faster (the TemporalAnomalyClock hand-lag lesson). Heading triangles are
-  chunky closed 3-point lines, not filled. Tags are one recolour-markup
-  `lv_label` per slot (`#RRGGBB text#` — callsign white / type amber / alt cyan).
+  `lv_line`s with absolute points — fine at the 3 s cadence; tight bboxes only
+  if ever faster. Triangles are chunky closed 3-point lines, not filled. Tags
+  are one recolour-markup `lv_label` per slot (`#RRGGBB text#`).
 - **Clock** flip wipe: a private ~33 ms `lv_timer` in `FlipBoard` redraws a row's
-  `lv_canvas` per frame *only while a cell is mid-flip*, then stops. Each cell's
-  wipe is a column-by-column split (`progress * cellWidth`), staggered by
-  `kFlipCellStaggerMs`. First draw after boot is instant (no flip).
-- Both `RadarFace::update()` and `FlipBoard`'s timers run in the LVGL task
-  context; transient arrays are `static` to keep the 7 KB LVGL task stack safe.
+  `lv_canvas` per frame only while a cell is mid-flip, then stops. First draw
+  after boot is instant.
+- `RadarFace::update()` / `FlipBoard` timers run in the LVGL task context;
+  transient arrays are `static` to keep the 7 KB LVGL task stack safe.

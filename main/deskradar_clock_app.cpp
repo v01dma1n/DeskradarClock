@@ -6,6 +6,7 @@
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -61,6 +62,7 @@ void DeskradarClockApp::setupHardware() {
     _display.setVersionTag(esp_app_get_description()->version);
 
     _displayManager->begin();
+    _adsb->start();   // fetch task — needs more stack than the app loop has
 
     if (cfg.showStartupAnimation) {
         char splash[48];
@@ -90,11 +92,14 @@ void DeskradarClockApp::loop() {
     WeatherData w = _weatherManager.getWeatherData();
     _display.setWeather(w.tempF, w.humidity, w.valid);
 
-    _adsb->update();
+    // The ADS-B fetch runs on its own task (AdsbManager::start()); here we
+    // just pull the latest snapshot. `s_buf` is static — loop() is
+    // single-threaded (AppTask) and a 3 KB array on the stack alongside
+    // the weather TLS handshake was overflowing it.
     {
-        adsb::Aircraft buf[adsb::kMaxAircraft];
-        size_t n = _adsb->snapshot(buf, adsb::kMaxAircraft);
-        _display.setAircraft(buf, n);
+        static adsb::Aircraft s_buf[adsb::kMaxAircraft];
+        size_t n = _adsb->snapshot(s_buf, adsb::kMaxAircraft);
+        _display.setAircraft(s_buf, n);
     }
 
     const bool running =
@@ -102,7 +107,13 @@ void DeskradarClockApp::loop() {
     if (running != _wasRunning) {
         _wasRunning = running;
         _display.showClockFace(running);
-        if (running) _display.showView(_view.active());
+        if (running) {
+            _display.showView(_view.active());
+            LOGINF("RUNNING_NORMAL: free heap %u, min free %u, largest block %u",
+                   (unsigned)esp_get_free_heap_size(),
+                   (unsigned)esp_get_minimum_free_heap_size(),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT));
+        }
     }
     if (running && _view.update(dtMs)) {
         _display.showView(_view.active());
