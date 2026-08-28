@@ -1,0 +1,8 @@
+*~
+*.*~
+*.code-workspace
+/.vscode/
+/build/
+/managed_components/
+/.cache/
+sdkconfig.old

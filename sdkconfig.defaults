@@ -1,0 +1,54 @@
+# DeskradarClock sdkconfig defaults.
+# Apply with: idf.py reconfigure (first build picks them up automatically).
+# Adapted from TemporalAnomalyClock's — same ESP32-C3 + round GC9A01/LVGL
+# board, minus the analog-watch-face-only LVGL options.
+
+# --- Target ----------------------------------------------------------------
+CONFIG_IDF_TARGET="esp32c3"
+
+# --- Flash size ----------------------------------------------------------
+# 4MB chip (confirmed on the JCZN board via boot log). A custom partition
+# table gives ESP32NTPClock2 + ESP32WiFi2 + LVGL + esp_lcd_gc9a01 +
+# captive portal room to fit (the default 1MB factory partition overflows).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/partitions.csv"
+
+# --- HTTP server -------------------------------------------------------
+# Captive portal POSTs all form fields in one body.
+CONFIG_HTTPD_MAX_URI_LEN=1024
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+
+# --- HTTP client + TLS -------------------------------------------------
+# adsb.fi (opendata.adsb.fi) and OpenWeatherMap are both HTTPS. Use the
+# bundled CA roots rather than shipping a pinned cert.
+CONFIG_ESP_TLS_INSECURE=n
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# --- SNTP ----------------------------------------------------------------
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+
+# --- FreeRTOS ----------------------------------------------------------
+# 1 kHz tick: millisecond-granular timing for the view rotation + flip
+# animation.
+CONFIG_FREERTOS_HZ=1000
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+# WiFi AP portal + STA connect interrupt chains — keep the conservative
+# bump TemporalAnomalyClock / MoodWhisperer landed on.
+CONFIG_FREERTOS_ISR_STACKSIZE=4096
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
+
+# --- C++ ----------------------------------------------------------------
+CONFIG_COMPILER_CXX_EXCEPTIONS=n
+CONFIG_COMPILER_CXX_RTTI=n
+CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
+
+# --- LVGL --------------------------------------------------------------
+# 12: flip-dot info-row fallback / small labels. 14: LVGL's compiled-in
+# default (header/footer). 18: boot status text.
+CONFIG_LV_FONT_MONTSERRAT_12=y
+CONFIG_LV_FONT_MONTSERRAT_18=y
