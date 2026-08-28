@@ -15,29 +15,29 @@ here.
 
 ![clock](../../0_incubator/deskradar/docs/clock.png) ![radar](../../0_incubator/deskradar/docs/frame.png)
 
-## Status — scaffold + radar face (2026-08-28)
+## Status — both faces built (2026-08-28)
 
 `idf.py build` succeeds (~1.6 MB, 49% of the factory partition free).
 **Build-verified only — no hardware attached yet.**
 
-| Working | Stubbed / next |
+| Working | Next |
 |---|---|
-| Project + 2 submodules + build files | **flip-dot `HH:MM` rendering** — `buildClockScreen()` still a plain label |
-| App class, preferences, captive-portal fields | ADS-B fetch on its own task (currently on the app loop) |
-| Panel + LVGL bring-up (`disp_driver_gc9a01_deskradar`) | 3-colour aircraft tags (single amber for now) |
-| Boot/WiFi/NTP status text bridge → boot screen | on-hardware `mirror_x` / orientation check (needs a true cold boot) |
+| Project + 2 submodules + build files | flash + on-hardware bring-up (`mirror_x` on a true cold boot) |
+| App class, preferences, captive-portal fields | ADS-B fetch on its own task (currently synchronous on the app loop) |
+| Panel + LVGL bring-up (`disp_driver_gc9a01_deskradar`) | flip wipe animation on digit change (redraws instantly for now) |
+| Boot/WiFi/NTP status text bridge → boot screen | 3-colour aircraft tags (single amber for now) |
 | `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | sweep-line experiment |
-| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + tags (with declutter), beyond-ring rim dots, **runway overlay** from the embedded DB | |
+| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + tags (decluttered), beyond-ring rim dots, **runway overlay** from the embedded DB | |
+| **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`), rotating info row (temp / humidity / date / plane count), amber header + footer | |
 | Seconds ring on both screens (incremental repaint — only the 1–2 dots that change per second) | |
 | `radar_range` / `radar_math` (ported from `.reference/`) | |
 | `AdsbManager` — `esp_http_client` + cJSON, `opendata.adsb.fi/api/v3` | |
 | Embedded airport DB (1166 airports / 1706 runways) | |
 | `ViewController` (mode + dwell) | |
 
-The radar view is a direct port of the desktop prototype's `radar_display.py`
-(itself ported from `MatixYo/ESP32-Plane-Radar`), which is visually verified —
-but this LVGL port has not run on glass. The clock view is still a placeholder
-plain-label `HH:MM` + rotating info row.
+Both faces are ports of the visually-verified desktop prototype
+(`radar_display.py` / `flip_board.py`, themselves from `MatixYo/ESP32-Plane-Radar`)
+but this LVGL port has not run on glass.
 
 ## Layout
 
@@ -49,6 +49,7 @@ main/
   deskradar_clock_access_point_manager  portal form rows
   disp_driver_gc9a01_deskradar.{h,cpp}  IDisplayDriver + panel + 3 screens + crossfade + seconds ring
   radar_face.{h,cpp}                   the radar view — static grid + pooled aircraft/runway objects
+  flip_board.{h,cpp}  flipdot_font.{h,cpp}   the clock view — dot-matrix HH:MM + info row
   radar_range.{h,cpp}   radar_math.{h,cpp}   ported from .reference/ESP32-Plane-Radar
   radar_theme.h   clock_theme.h              ported from the desktop prototype
   view_controller.{h,cpp}              5s/5s + dwell
@@ -80,14 +81,14 @@ every 5 s. Verify `mirror_x` on a true power-cycle (see CLAUDE.md).
 ## Next steps
 
 1. **Flash it** (`idf.py -p /dev/ttyACM0 flash monitor`) — first bring-up: portal
-   → WiFi → NTP → boot text → the radar view with live traffic + EHAM/KEWR
-   runways, crossfading to the placeholder clock every 5 s. Verify `mirror_x` on a
-   true power-cycle; check heap headroom during the ADS-B fetch.
-2. **flip-dot clock** — one `lv_canvas` per row, 5×7 dot glyphs (`flipdot_font`
-   from the desktop prototype), left-to-right wipe on change. Replaces
-   `buildClockScreen()`'s plain label.
+   → WiFi → NTP → boot text → the two faces crossfading every 5 s, radar with
+   live traffic + runways. Verify `mirror_x` on a true power-cycle; watch heap
+   headroom during the ADS-B fetch; retune the flip-dot cell geometry
+   (`clock_theme.h`) against the real panel.
+2. flip wipe animation on digit change — a per-frame canvas redraw over
+   `kFlipRippleMs` with an advancing left→right split.
 3. 3-colour aircraft tags (callsign white / type amber / alt cyan) — 3 labels per
-   slot or a `LV_TEXT_DECOR`-free rich label.
+   pool slot.
 4. move the ADS-B fetch to its own FreeRTOS task (bounded blocking on the app
    loop is fine for bring-up, not for production).
 5. sweep-line experiment (line + blip persistence — see the desktop prototype

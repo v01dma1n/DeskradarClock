@@ -160,39 +160,12 @@ void DispDriverGc9a01Deskradar::buildSecondsRing(lv_obj_t* screen, lv_obj_t** do
     }
 }
 
-// TODO(face): port flip_board.py — 5x7 dot-matrix HH:MM (one lv_canvas per
-// row, redrawn on minute change with a left-to-right wipe over
-// kFlipRippleMs), header/footer labels, info-row rotation
-// (TEMP/HUMID/DATE/PLANES). For now: a plain label clock so the screen
-// isn't blank and the crossfade is testable.
+// The flip-dot clock view lives in FlipBoard (flip_board.cpp), ported
+// from the desktop prototype's flip_board.py. The seconds ring is added
+// on top, shared with the radar view.
 void DispDriverGc9a01Deskradar::buildClockScreen() {
     _clockScreen = lv_obj_create(nullptr);
-    lv_obj_set_style_bg_color(_clockScreen, hex(clockface::kBoardBg), 0);
-
-    _clockHeadLabel = lv_label_create(_clockScreen);
-    lv_obj_set_style_text_color(_clockHeadLabel, hex(clockface::kHeaderColor), 0);
-    lv_obj_set_style_text_font(_clockHeadLabel, &lv_font_montserrat_12, 0);
-    lv_label_set_text(_clockHeadLabel, "LOCAL TIME");
-    lv_obj_align(_clockHeadLabel, LV_ALIGN_TOP_MID, 0, clockface::kHeaderY);
-
-    _clockTimeLabel = lv_label_create(_clockScreen);
-    lv_obj_set_style_text_color(_clockTimeLabel, hex(clockface::kDotLit), 0);
-    lv_obj_set_style_text_font(_clockTimeLabel, &lv_font_montserrat_18, 0);
-    lv_label_set_text(_clockTimeLabel, "--:--");
-    lv_obj_align(_clockTimeLabel, LV_ALIGN_CENTER, 0, -12);
-
-    _clockInfoLabel = lv_label_create(_clockScreen);
-    lv_obj_set_style_text_color(_clockInfoLabel, hex(clockface::kDotLit), 0);
-    lv_obj_set_style_text_font(_clockInfoLabel, &lv_font_montserrat_12, 0);
-    lv_label_set_text(_clockInfoLabel, "");
-    lv_obj_align(_clockInfoLabel, LV_ALIGN_CENTER, 0, 24);
-
-    _clockFootLabel = lv_label_create(_clockScreen);
-    lv_obj_set_style_text_color(_clockFootLabel, hex(clockface::kFooterColor), 0);
-    lv_obj_set_style_text_font(_clockFootLabel, &lv_font_montserrat_12, 0);
-    lv_label_set_text(_clockFootLabel, "");
-    lv_obj_align(_clockFootLabel, LV_ALIGN_BOTTOM_MID, 0, -clockface::kFooterY + radar::kSize);
-
+    _flip.build(_clockScreen);
     buildSecondsRing(_clockScreen, _clockSecDots);
 }
 
@@ -261,14 +234,14 @@ void DispDriverGc9a01Deskradar::setWeather(float tempF, int humidity, bool valid
     _tempF = tempF;
     _humidity = humidity;
     _wxValid = valid;
-    _clockDirty = true;
+
 }
 
 void DispDriverGc9a01Deskradar::setAirport(const char* icao) {
     if (!icao) return;
     std::strncpy(_airport, icao, sizeof(_airport) - 1);
     _airport[sizeof(_airport) - 1] = '\0';
-    _clockDirty = true;
+
 }
 
 // --- the one LVGL-context worker ---------------------------------------
@@ -333,46 +306,9 @@ void DispDriverGc9a01Deskradar::onUiTick() {
         _lastSec = sec;
     }
 
-    // --- placeholder clock face ---
-    if (tmv.tm_min != _lastMin) { _lastMin = tmv.tm_min; _clockDirty = true; }
-    if (_clockDirty) {
-        _clockDirty = false;
-        int hh = tmv.tm_hour;
-        if (!_clock24h) { hh = hh % 12; if (hh == 0) hh = 12; }
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%02d:%02d", hh, tmv.tm_min);
-        lv_label_set_text(_clockTimeLabel, buf);
-        lv_label_set_text(_clockHeadLabel, _airport[0] ? _airport : "LOCAL TIME");
-        static const char* wd[7] = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
-        snprintf(buf, sizeof(buf), "%s %d", wd[tmv.tm_wday % 7], tmv.tm_mday);
-        lv_label_set_text(_clockFootLabel, buf);
-    }
-    // info row rotates every kInfoFieldSec
-    int64_t nowMs = esp_timer_get_time() / 1000;
-    if (nowMs - _infoFieldSinceMs > (int64_t)(clockface::kInfoFieldSec * 1000)) {
-        _infoFieldSinceMs = nowMs;
-        _infoFieldIdx++;
-    }
-    {
-        char info[24];
-        const char* unit = _useMiles ? "F" : "C";
-        switch (_infoFieldIdx % 4) {
-            case 0:
-                if (_wxValid) snprintf(info, sizeof(info), "%d\xC2\xB0%s", (int)lroundf(_tempF), unit);
-                else snprintf(info, sizeof(info), "%s %d", "DAY", tmv.tm_mday);
-                break;
-            case 1:
-                if (_wxValid) snprintf(info, sizeof(info), "%d%% RH", _humidity);
-                else snprintf(info, sizeof(info), "%u PLANES", (unsigned)_acCount);
-                break;
-            case 2: snprintf(info, sizeof(info), "%u PLANES", (unsigned)_acCount); break;
-            default: {
-                static const char* wd[7] = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
-                snprintf(info, sizeof(info), "%s %d", wd[tmv.tm_wday % 7], tmv.tm_mday);
-            }
-        }
-        lv_label_set_text(_clockInfoLabel, info);
-    }
+    // --- clock face ---
+    _flip.update(_clock24h, !_useMiles, _airport, _tempF, _humidity, _wxValid,
+                 (uint32_t)_acCount);
 
     // --- radar face ---
     if (_radarDirty) {

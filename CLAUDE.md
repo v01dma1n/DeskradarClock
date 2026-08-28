@@ -61,19 +61,26 @@ paths. `idf.py build` (ninja) is authoritative.
 are ported from the desktop prototype's `*_theme.py`. Keep the constants
 in sync with the prototype when its design changes.
 
-## Stubbed — what to build next
-- `DispDriverGc9a01Deskradar::buildClockScreen()` — flip-dot rendering
-  (5x7 dot glyphs, `lv_canvas` per row, left-to-right wipe). Currently a
-  plain HH:MM label + rotating info label.
-- The radar view (`radar_face.cpp`) IS built — grid, pooled heading
-  triangles / speed vectors / tags (decluttered), rim dots, runway
-  overlay from the embedded DB. Not yet run on glass. Aircraft objects
-  are full-screen `lv_line`s (fine at the 3s ADS-B cadence; tight bboxes
-  if ever faster). Tags are single-colour for now.
-- ADS-B fetch is synchronous on the app loop (10s timeout) — move to its
-  own task before production.
+## Faces — both built (radar_face.cpp, flip_board.cpp)
+- **Radar** (`radar_face.cpp`): grid + pooled heading triangles / speed
+  vectors / decluttered tags, rim dots, runway overlay from the embedded
+  DB. Aircraft objects are full-screen `lv_line`s (fine at the 3s ADS-B
+  cadence; tight bboxes if ever faster). Triangles are chunky closed
+  3-point lines, not filled. Tags single-colour for now.
+- **Clock** (`flip_board.cpp` + `flipdot_font.cpp`): 5x7 dot-matrix
+  `HH:MM` and a rotating info row on two `lv_canvas`es (static ~21KB
+  buffers), redrawn only on string change. Header/footer are plain amber
+  labels. **No flip wipe yet** — instant redraw.
 - Seconds ring repaints incrementally (only the 1-2 dots that change per
   second) — do NOT revert to redrawing all 60 per tick.
+- Not yet run on glass. `CONFIG_LV_USE_CLIB_MALLOC=y` (LVGL from the
+  system heap).
+
+## What to build next
+- flip wipe animation (per-frame canvas redraw, advancing split).
+- ADS-B fetch on its own FreeRTOS task (synchronous on the app loop now,
+  10s timeout).
+- 3-colour aircraft tags.
 
 ## Conventions (from TemporalAnomalyClock)
 - Base class names (BaseConfig, BaseNtpClockApp, IDisplayDriver, ...)

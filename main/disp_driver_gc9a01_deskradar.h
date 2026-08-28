@@ -23,6 +23,7 @@
 #include "view_controller.h"
 #include "adsb_manager.h"
 #include "radar_face.h"
+#include "flip_board.h"
 
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -64,10 +65,10 @@ public:
     void setAirport(const char* icao);
     void setRange(int index) { _rangeIdx = index; _radarDirty = true; _radar.markGeoDirty(); }
     void setUnits(bool useMiles) {
-        _useMiles = useMiles; _radarDirty = _clockDirty = true; _radar.markGeoDirty();
+        _useMiles = useMiles; _radarDirty = true; _radar.markGeoDirty();
     }
     void markGeoDirty() { _radar.markGeoDirty(); _radarDirty = true; }
-    void set24h(bool on) { _clock24h = on; _clockDirty = true; }
+    void set24h(bool on) { _clock24h = on; }
 
     void setVersionTag(const char* text);
 
@@ -75,8 +76,8 @@ private:
     static constexpr int kStatusCells = 40;
 
     void buildBootScreen();
-    void buildClockScreen();   // TODO: flip-dot face
-    void buildRadarScreen();   // TODO: real radar draw
+    void buildClockScreen();
+    void buildRadarScreen();
     void buildSecondsRing(lv_obj_t* screen, lv_obj_t** dots);
     static void uiTimerCb(lv_timer_t* t);
     void onUiTick();
@@ -88,6 +89,7 @@ private:
     bool _began = false;
 
     RadarFace _radar;
+    FlipBoard _flip;
 
     // --- screens ---
     lv_obj_t* _bootScreen  = nullptr;
@@ -96,11 +98,6 @@ private:
     lv_obj_t* _statusLabel  = nullptr;
     lv_obj_t* _versionLabel = nullptr;
 
-    // Placeholder face widgets (scaffold).
-    lv_obj_t* _clockTimeLabel  = nullptr;
-    lv_obj_t* _clockInfoLabel  = nullptr;
-    lv_obj_t* _clockHeadLabel  = nullptr;
-    lv_obj_t* _clockFootLabel  = nullptr;
     lv_obj_t* _clockSecDots[60] = {};
     lv_obj_t* _radarSecDots[60] = {};
 
@@ -127,13 +124,8 @@ private:
     bool _viewDirty = false;
     bool _showingFace = false;
 
-    bool _clockDirty = true;
     bool _radarDirty = true;
-
-    uint32_t _infoFieldIdx = 0;
-    int64_t  _infoFieldSinceMs = 0;
-    int      _lastSec = -1;
-    int      _lastMin = -1;
+    int  _lastSec = -1;
 
     void paintSecondsRing(int sec);
 };
