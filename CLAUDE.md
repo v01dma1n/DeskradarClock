@@ -50,7 +50,7 @@ paths. `idf.py build` (ninja) is authoritative.
   need no `lvgl_port` lock. `begin()` is the only other place that locks.
 - Two content screens (`_clockScreen` / `_radarScreen`), crossfaded with
   `lv_scr_load_anim(..., LV_SCR_LOAD_ANIM_FADE_ON, 250, ...)`.
-- Lat/lon are **decimal-degree string** prefs (`"40.5798"`), `strtod`-parsed
+- Lat/lon are **decimal-degree string** prefs (`"52.3676"`), `strtod`-parsed
   on read (`DeskradarClockPreferences::lat()/lon()`). Was int32 e7 —
   awful portal UX (type a 9-digit number). The airport DB stays e7.
 
@@ -90,6 +90,14 @@ in sync with the prototype when its design changes.
   a TLS handshake overflowed the 8 KB app loop stack. `APP_TASK_STACK`
   bumped to 10240 for the (engine) weather fetch which still runs in
   `loop()`. The `Aircraft buf[64]` the app snapshots into is `static`.
+- **Don't buffer the ADS-B response body.** A busy metro area (~20 NM =
+  30+ aircraft, tens of KB) made `std::string body` double its capacity
+  past the largest free heap block → `operator new` fails → with
+  exceptions off that's a straight `abort()`. `adsb_manager.cpp` now
+  streams the bytes through a brace-matching state machine in the HTTP
+  event cb and `cJSON_Parse`es each `ac[]` element on its own (peak ~1
+  aircraft object). `StreamCtx` + scratch array are `static` (.bss, off
+  both stack and heap). Confirmed on hardware 2026-08-28.
 - **Memory diet to fit the TLS handshake** (~40 KB peak): seconds-ring
   arc (above), single 240x30 LVGL draw buffer (not double 240x40),
   `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`, CMN (not FULL) cert bundle,

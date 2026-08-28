@@ -5,8 +5,8 @@
 // the airport code shown on the board, and the view/range/units options
 // that the desktop prototype exposes through its setup panel.
 //
-// Latitude/longitude are decimal-degree strings in the portal ("40.5798",
-// "-74.4116") — parsed to double on read via strtod (same as the
+// Latitude/longitude are decimal-degree strings in the portal ("52.3676",
+// "4.9041") — parsed to double on read via strtod (same as the
 // reference firmware's radar_location.cpp). strtod is the parse side, not
 // the fragile printf %f format side.
 
@@ -20,11 +20,11 @@
 // A shorter buffer gets its trailing struct fields zeroed on save.
 struct DeskradarConfig : public BaseConfig {
     char owmApiKey[MAX_PREF_STRING_LEN];
-    char owmCity[MAX_PREF_STRING_LEN];   // e.g. "South Plainfield,NJ,US"
-    char airport[MAX_PREF_STRING_LEN];   // ICAO shown in the board header, e.g. "KEWR"
+    char owmCity[MAX_PREF_STRING_LEN];   // e.g. "Amsterdam,NL"
+    char airport[MAX_PREF_STRING_LEN];   // ICAO shown in the board header, e.g. "EHAM"
 
-    char latitude[MAX_PREF_STRING_LEN];  // decimal degrees, e.g. "40.5798"
-    char longitude[MAX_PREF_STRING_LEN]; // decimal degrees, e.g. "-74.4116"
+    char latitude[MAX_PREF_STRING_LEN];  // decimal degrees, e.g. "52.3676"
+    char longitude[MAX_PREF_STRING_LEN]; // decimal degrees, e.g. "4.9041"
 
     int32_t rangeIndex;                  // 0..3 -> 5 / 10 / 15 / 25 km ring
     int32_t useMiles;                    // 0 = km / degC, 1 = miles / degF

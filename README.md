@@ -22,7 +22,7 @@ weather + ADS-B both fetch (ADS-B on its own task, logs the query URL); ~77 KB
 free heap once both faces are built. Panel + boot text confirmed right-reading.
 **Not yet eyeballed:** the two face visuals + crossfade + `mirror_x` on a true
 cold boot. Set **Latitude / Longitude** in the portal as plain decimals
-(`40.5798` / `-74.4116`) — the default is Schiphol.
+(`52.3676` / `4.9041`) — the default is Schiphol.
 
 | Working (on hardware) | Next |
 |---|---|
@@ -76,7 +76,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 Portal: join the `deskradar` AP → `http://192.168.4.1` (or the device's LAN IP
 once it's on WiFi) → home WiFi + timezone; **Latitude / Longitude** as plain
-decimals (`40.5798` / `-74.4116`); optionally airport ICAO, OWM key + city, range
+decimals (`52.3676` / `4.9041`); optionally airport ICAO, OWM key + city, range
 preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two faces.
 
 ## Next steps
@@ -98,7 +98,7 @@ preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two fac
   buffer (not double 240×40); `CONFIG_MBEDTLS_DYNAMIC_BUFFER` + CMN cert bundle
   + 4 KB OUT buffer. Don't undo these without checking the adsb.fi TLS
   handshake still succeeds.
-- **Lat/lon are decimal-string prefs** (`"40.5798"`), parsed with `strtod` on
+- **Lat/lon are decimal-string prefs** (`"52.3676"`), parsed with `strtod` on
   read (the parse side is fine; only printf `%f` traps). The airport DB stays
   e7 ints.
 - **No `%f` in `printf`** anywhere — newlib's `_dtoa_r` trapped (Breakpoint) on

@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
-#include <string>
 
 namespace adsb {
 namespace {
@@ -21,17 +20,38 @@ namespace {
 const char* TAG = "adsb";
 constexpr float kKmPerNm = 1.852f;
 constexpr uint32_t kRequestTimeoutMs = 10000;
-constexpr size_t kMaxBodyBytes = 64 * 1024;
 
-esp_err_t httpEventCb(esp_http_client_event_t* evt) {
-    if (evt->event_id == HTTP_EVENT_ON_DATA && evt->user_data) {
-        auto* body = static_cast<std::string*>(evt->user_data);
-        if (body->size() + evt->data_len <= kMaxBodyBytes) {
-            body->append(static_cast<const char*>(evt->data), evt->data_len);
-        }
-    }
-    return ESP_OK;
-}
+// --- streaming JSON element extractor -------------------------------------
+//
+// The adsb.fi /v3 response over a busy metro area (20 NM, dozens of aircraft)
+// is tens of KB. Buffering it in a std::string blew the heap: the string doubles
+// its capacity and operator new can't find a contiguous block, which with C++
+// exceptions disabled turns straight into abort(). So instead of accumulating
+// the body we scan it byte-by-byte as it streams in and cJSON_Parse each
+// element of the "ac" array on its own, keeping peak memory to ~one aircraft
+// object. The response shape is {"ac":[{...},{...},...],"total":...} — "ac" is
+// the first key, so "seen the first '['" is a good-enough "inside the array".
+
+constexpr size_t kElementMax = 3072;   // one aircraft object is ~600-1000 B
+
+struct StreamCtx {
+    // scan state
+    bool   sawArray  = false;   // passed the opening '[' of "ac"
+    bool   capturing = false;   // mid-element (between its '{' and matching '}')
+    bool   overflow  = false;   // current element exceeded kElementMax -> skip it
+    bool   full      = false;   // hit `cap`, ignore the rest of the stream
+    bool   inStr     = false;
+    bool   esc       = false;
+    int    brace     = 0;
+    size_t curLen    = 0;
+    char   cur[kElementMax];
+
+    // outputs
+    Aircraft* out       = nullptr;
+    size_t    cap       = 0;
+    size_t    count     = 0;
+    bool      showGround = false;
+};
 
 // First present numeric member out of `keys`.
 float firstNum(const cJSON* obj, std::initializer_list<const char*> keys) {
@@ -72,6 +92,94 @@ void formatAltitude(const cJSON* plane, char* out, size_t out_len) {
         else return;
     }
     snprintf(out, out_len, "%d ft", (int)lroundf(alt));
+}
+
+// Parse one complete {...} aircraft object and append it to ctx.out.
+void processElement(StreamCtx& ctx, const char* json) {
+    cJSON* plane = cJSON_Parse(json);
+    if (!plane) return;
+
+    const cJSON* jlat = cJSON_GetObjectItemCaseSensitive(plane, "lat");
+    const cJSON* jlon = cJSON_GetObjectItemCaseSensitive(plane, "lon");
+    if (!cJSON_IsNumber(jlat) || !cJSON_IsNumber(jlon)) { cJSON_Delete(plane); return; }
+    if (isGround(plane) && !ctx.showGround)             { cJSON_Delete(plane); return; }
+
+    Aircraft& a = ctx.out[ctx.count];
+    a = Aircraft{};
+    a.lat = (float)jlat->valuedouble;
+    a.lon = (float)jlon->valuedouble;
+    a.noseDeg  = firstNum(plane, {"true_heading", "mag_heading", "track", "dir"});
+    a.trackDeg = firstNum(plane, {"track", "true_heading", "mag_heading", "dir"});
+    a.gsKnots  = firstNum(plane, {"gs", "tas", "ias"});
+
+    const cJSON* flight = cJSON_GetObjectItemCaseSensitive(plane, "flight");
+    if (cJSON_IsString(flight) && flight->valuestring[0])
+        trimCopy(a.callsign, sizeof(a.callsign), flight->valuestring);
+    if (!a.callsign[0]) {
+        const cJSON* hex = cJSON_GetObjectItemCaseSensitive(plane, "hex");
+        if (cJSON_IsString(hex))
+            trimCopy(a.callsign, sizeof(a.callsign), hex->valuestring);
+    }
+    const cJSON* t = cJSON_GetObjectItemCaseSensitive(plane, "t");
+    if (cJSON_IsString(t)) trimCopy(a.type, sizeof(a.type), t->valuestring);
+    formatAltitude(plane, a.alt, sizeof(a.alt));
+
+    cJSON_Delete(plane);
+    ++ctx.count;
+    if (ctx.count >= ctx.cap) ctx.full = true;
+}
+
+void streamByte(StreamCtx& ctx, char c) {
+    if (ctx.full) return;
+
+    if (!ctx.sawArray) {
+        if (c == '[') ctx.sawArray = true;
+        return;
+    }
+
+    if (!ctx.capturing) {
+        if (c == '{') {
+            ctx.capturing = true;
+            ctx.overflow  = false;
+            ctx.inStr = false;
+            ctx.esc   = false;
+            ctx.brace = 1;
+            ctx.curLen = 0;
+            ctx.cur[ctx.curLen++] = c;
+        }
+        return;   // commas / whitespace / closing ']' between elements
+    }
+
+    // mid-element
+    if (ctx.curLen < kElementMax - 1) ctx.cur[ctx.curLen++] = c;
+    else ctx.overflow = true;
+
+    if (ctx.inStr) {
+        if (ctx.esc)            ctx.esc = false;
+        else if (c == '\\')     ctx.esc = true;
+        else if (c == '"')      ctx.inStr = false;
+        return;
+    }
+    if (c == '"') { ctx.inStr = true; return; }
+    if (c == '{') { ++ctx.brace; return; }
+    if (c == '}') {
+        if (--ctx.brace == 0) {
+            ctx.capturing = false;
+            if (!ctx.overflow) {
+                ctx.cur[ctx.curLen] = '\0';
+                processElement(ctx, ctx.cur);
+            }
+        }
+    }
+}
+
+esp_err_t httpEventCb(esp_http_client_event_t* evt) {
+    if (evt->event_id == HTTP_EVENT_ON_DATA && evt->user_data) {
+        auto* ctx = static_cast<StreamCtx*>(evt->user_data);
+        const char* d = static_cast<const char*>(evt->data);
+        for (int i = 0; i < evt->data_len; ++i) streamByte(*ctx, d[i]);
+    }
+    return ESP_OK;
 }
 
 }  // namespace
@@ -131,14 +239,21 @@ void AdsbManager::fetchOnce() {
              latS, lonS, distS);
     ESP_LOGI(TAG, "GET %s", url);
 
-    std::string body;
-    body.reserve(8 * 1024);
+    // The ctx (~3 KB) and the scratch aircraft array (~3 KB) live in .bss, not
+    // on this task's stack and not on the heap — the heap has to stay clear for
+    // the TLS handshake.
+    static StreamCtx ctx;
+    static Aircraft  scratch[kMaxAircraft];
+    ctx = StreamCtx{};
+    ctx.out        = scratch;
+    ctx.cap        = kMaxAircraft;
+    ctx.showGround = _showGround && _showGround();
 
     esp_http_client_config_t cfg = {};
     cfg.url = url;
     cfg.timeout_ms = kRequestTimeoutMs;
     cfg.event_handler = httpEventCb;
-    cfg.user_data = &body;
+    cfg.user_data = &ctx;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.user_agent = "deskradar-clock/0.1 (github.com/v01dma1n; hobby ADS-B display)";
 
@@ -151,65 +266,20 @@ void AdsbManager::fetchOnce() {
     int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
-    if (err != ESP_OK || status != 200 || body.empty()) {
-        ESP_LOGW(TAG, "fetch failed err=%s status=%d bytes=%u",
-                 esp_err_to_name(err), status, (unsigned)body.size());
+    if (err != ESP_OK || status != 200 || !ctx.sawArray) {
+        ESP_LOGW(TAG, "fetch failed err=%s status=%d sawArray=%d",
+                 esp_err_to_name(err), status, (int)ctx.sawArray);
         _online = false;
         return;
     }
-
-    cJSON* doc = cJSON_Parse(body.c_str());
-    if (!doc) {
-        ESP_LOGW(TAG, "JSON parse failed");
-        _online = false;
-        return;
-    }
-
-    const cJSON* ac = cJSON_GetObjectItemCaseSensitive(doc, "ac");
-    const bool showGround = _showGround && _showGround();
-
-    Aircraft tmp[kMaxAircraft];
-    size_t n = 0;
-    if (cJSON_IsArray(ac)) {
-        const cJSON* plane = nullptr;
-        cJSON_ArrayForEach(plane, ac) {
-            if (n >= kMaxAircraft) break;
-            const cJSON* jlat = cJSON_GetObjectItemCaseSensitive(plane, "lat");
-            const cJSON* jlon = cJSON_GetObjectItemCaseSensitive(plane, "lon");
-            if (!cJSON_IsNumber(jlat) || !cJSON_IsNumber(jlon)) continue;
-            if (isGround(plane) && !showGround) continue;
-
-            Aircraft& a = tmp[n];
-            a = Aircraft{};
-            a.lat = (float)jlat->valuedouble;
-            a.lon = (float)jlon->valuedouble;
-            a.noseDeg  = firstNum(plane, {"true_heading", "mag_heading", "track", "dir"});
-            a.trackDeg = firstNum(plane, {"track", "true_heading", "mag_heading", "dir"});
-            a.gsKnots  = firstNum(plane, {"gs", "tas", "ias"});
-
-            const cJSON* flight = cJSON_GetObjectItemCaseSensitive(plane, "flight");
-            if (cJSON_IsString(flight) && flight->valuestring[0])
-                trimCopy(a.callsign, sizeof(a.callsign), flight->valuestring);
-            if (!a.callsign[0]) {
-                const cJSON* hex = cJSON_GetObjectItemCaseSensitive(plane, "hex");
-                if (cJSON_IsString(hex))
-                    trimCopy(a.callsign, sizeof(a.callsign), hex->valuestring);
-            }
-            const cJSON* t = cJSON_GetObjectItemCaseSensitive(plane, "t");
-            if (cJSON_IsString(t)) trimCopy(a.type, sizeof(a.type), t->valuestring);
-            formatAltitude(plane, a.alt, sizeof(a.alt));
-            ++n;
-        }
-    }
-    cJSON_Delete(doc);
 
     if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-        memcpy(_list, tmp, n * sizeof(Aircraft));
-        _count = n;
+        memcpy(_list, scratch, ctx.count * sizeof(Aircraft));
+        _count = ctx.count;
         xSemaphoreGive(_mutex);
     }
     _online = true;
-    ESP_LOGI(TAG, "%u aircraft", (unsigned)n);
+    ESP_LOGI(TAG, "%u aircraft", (unsigned)ctx.count);
 }
 
 size_t AdsbManager::snapshot(Aircraft* out, size_t cap) const {

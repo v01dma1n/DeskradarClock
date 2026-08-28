@@ -9,20 +9,20 @@ void DeskradarClockAccessPointManager::initializeFormFields() {
         PREF_STRING, { .str_pref = cfg.owmApiKey }, nullptr, 0,
     });
     _formFields.push_back(FormField{
-        "owm_city", "OWM City (e.g. South Plainfield,NJ,US)", false, VALIDATION_NONE,
+        "owm_city", "OWM City (e.g. Amsterdam,NL)", false, VALIDATION_NONE,
         PREF_STRING, { .str_pref = cfg.owmCity }, nullptr, 0,
     });
     _formFields.push_back(FormField{
-        "airport", "Airport code shown on the board (ICAO, e.g. KEWR)", false,
+        "airport", "Airport code shown on the board (ICAO, e.g. EHAM)", false,
         VALIDATION_NONE, PREF_STRING, { .str_pref = cfg.airport }, nullptr, 0,
     });
     _formFields.push_back(FormField{
-        "lat", "Radar centre latitude (decimal degrees, e.g. 40.5798)",
+        "lat", "Radar centre latitude (decimal degrees, e.g. 52.3676)",
         false, VALIDATION_NONE, PREF_STRING,
         { .str_pref = cfg.latitude }, nullptr, 0,
     });
     _formFields.push_back(FormField{
-        "lon", "Radar centre longitude (decimal degrees, e.g. -74.4116)",
+        "lon", "Radar centre longitude (decimal degrees, e.g. 4.9041)",
         false, VALIDATION_NONE, PREF_STRING,
         { .str_pref = cfg.longitude }, nullptr, 0,
     });
