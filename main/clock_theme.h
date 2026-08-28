@@ -11,6 +11,7 @@ namespace clockface {
 constexpr uint32_t kBoardBg      = 0x060608;
 constexpr uint32_t kDotLit       = 0xFFB000;   // amber, a lit flip-dot
 constexpr uint32_t kDotDim       = 0x0F0C06;   // an unlit flip-dot
+constexpr float    kDotDimRadiusScale = 0.5f;  // unlit dots are smaller than lit
 constexpr uint32_t kHeaderColor  = 0xAA780A;
 constexpr uint32_t kFooterColor  = 0xAA780A;
 constexpr uint32_t kSecondsDim   = 0x1E1503;
@@ -22,10 +23,13 @@ constexpr int kGlyphCols = 5;
 constexpr int kGlyphRows = 7;
 
 // Time row (HH:MM) and info row cell geometry, in the 240px logical space.
-constexpr float kDigitDotPitch  = 5.4f;
-constexpr float kDigitDotRadius = 2.5f;
-constexpr int   kDigitCellGap   = 3;
-constexpr int   kTimeRowCenterY = 94;
+// The dots must not touch: lit Ø = 2*round(radius), and it wants to sit a
+// pixel or two inside the pitch or the digits read as a cramped smear.
+constexpr float kDigitDotPitch   = 7.6f;
+constexpr float kDigitDotRadius  = 2.7f;   // lit Ø6 on a 7.6 pitch -> 1.6px air
+constexpr int   kDigitCellGap    = 2;
+constexpr int   kColonGlyphCols  = 3;      // ':' gets a narrow 3-col cell, not 5
+constexpr int   kTimeRowCenterY  = 92;
 
 constexpr float kInfoDotPitch   = 3.6f;
 constexpr float kInfoDotRadius  = 1.7f;
@@ -41,8 +45,8 @@ constexpr int   kSecondsRingRadius = 116;
 constexpr int   kSecondsDotCount   = 60;
 constexpr float kSecondsDotRadius  = 1.4f;
 
-// --- timing ---
-constexpr float kClockDwellSec     = 5.0f;
+// --- timing --- it's a clock first, so the clock face gets the longer dwell
+constexpr float kClockDwellSec     = 10.0f;
 constexpr float kRadarDwellSec     = 5.0f;
 constexpr int   kViewTransitionMs  = 250;
 constexpr float kInfoFieldSec      = 4.0f;

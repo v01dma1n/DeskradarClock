@@ -17,8 +17,13 @@ namespace {
 constexpr int kTimeCells = 5;              // H H : M M
 constexpr int kInfoCellCount = kInfoCells; // from clock_theme.h (== 9)
 
-constexpr int kTimeW = 150, kTimeH = 40;
-constexpr int kInfoW = 172, kInfoH = 28;
+// Time canvas: 4 digit cells (5 cols) + 1 narrow colon cell (kColonGlyphCols),
+// each cellW = cols*kDigitDotPitch, plus kDigitCellGap between them, plus a
+// little slack. Height = 7 rows * pitch + slack.
+//   4*(5*7.6) + (3*7.6) + 4*2  ~= 152 + 23 + 8 = 183 -> 188
+//   7*7.6 ~= 54 -> 56
+constexpr int kTimeW = 188, kTimeH = 56;
+constexpr int kInfoW = 168, kInfoH = 26;
 
 alignas(4) uint8_t s_timeBuf[LV_CANVAS_BUF_SIZE(kTimeW, kTimeH, 16, LV_DRAW_BUF_ALIGN)];
 alignas(4) uint8_t s_infoBuf[LV_CANVAS_BUF_SIZE(kInfoW, kInfoH, 16, LV_DRAW_BUF_ALIGN)];
@@ -130,24 +135,32 @@ void FlipBoard::renderRow(lv_obj_t* canvas, const Row& row, float pitch, float d
     const int gap = isTime ? kDigitCellGap : kInfoCellGap;
     lv_canvas_fill_bg(canvas, col(kBoardBg), LV_OPA_COVER);
 
-    const int cellW = (int)(flipdot::COLS * pitch);
-    const int total = row.count * cellW + (row.count - 1) * gap;
+    // The colon in HH:MM only lights two columns, so it gets a narrow cell —
+    // otherwise the digits are pushed apart by a big empty gap in the middle.
+    auto cols = [&](const Cell& c) -> int {
+        return (isTime && c.target == ':') ? kColonGlyphCols : flipdot::COLS;
+    };
+
+    int total = (row.count - 1) * gap;
+    for (int i = 0; i < row.count; ++i) total += (int)(cols(row.cells[i]) * pitch);
     int x0 = (w - total) / 2;
     const int y0 = (h - (int)(flipdot::ROWS * pitch)) / 2;
 
     const lv_color_t lit = col(kDotLit);
     const lv_color_t dim = col(kDotDim);
     const int litR = (int)lroundf(dotR);
-    const int dimR = (int)lroundf(dotR * 0.5f);
+    const int dimR = (int)lroundf(dotR * kDotDimRadiusScale);
 
     for (int i = 0; i < row.count; ++i) {
         const Cell& cell = row.cells[i];
+        const int nc = cols(cell);
+        const int cellW = (int)(nc * pitch);
         const float p = cell.progress();
         const int splitX = (int)(p * cellW);   // left of this = new glyph
         const uint8_t* gNew = flipdot::glyph(cell.target);
         const uint8_t* gOld = flipdot::glyph(cell.shown);
 
-        for (int c = 0; c < flipdot::COLS; ++c) {
+        for (int c = 0; c < nc; ++c) {
             const int localX = (int)((c + 0.5f) * pitch);
             const uint8_t* g = (localX < splitX) ? gNew : gOld;
             const int cx = x0 + localX;
