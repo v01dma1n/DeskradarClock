@@ -18,10 +18,11 @@ here.
 ## Status — running on hardware (2026-08-28)
 
 Flashed to the JCZN board. Boots STARTUP_ANIM → WiFi → NTP → **RUNNING_NORMAL**;
-weather and ADS-B both fetch (`adsb: N aircraft` every ~5 s on its own task);
-~77 KB free heap once both faces are built. Panel + boot text confirmed
-right-reading. **Not yet eyeballed:** the two face visuals + the crossfade +
-`mirror_x` on a true cold boot.
+weather + ADS-B both fetch (ADS-B on its own task, logs the query URL); ~77 KB
+free heap once both faces are built. Panel + boot text confirmed right-reading.
+**Not yet eyeballed:** the two face visuals + crossfade + `mirror_x` on a true
+cold boot. Set **Latitude / Longitude** in the portal as plain decimals
+(`40.5798` / `-74.4116`) — the default is Schiphol.
 
 | Working (on hardware) | Next |
 |---|---|
@@ -29,7 +30,7 @@ right-reading. **Not yet eyeballed:** the two face visuals + the crossfade +
 | `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | verify `mirror_x` on a true cold boot (unplug/replug) |
 | **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + 3-colour decluttered tags, rim dots, **runway overlay** from the embedded DB | retune flip-dot cell geometry (`clock_theme.h`) on the panel |
 | **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`) with a per-cell left-to-right flip wipe, rotating info row, amber header + footer | sweep-line experiment; enclosure |
-| Seconds ring — one `lv_arc` per screen (was 60 dots ×2, cost ~20 KB of heap) | |
+| Seconds ring — 60 dots, ONE custom-draw object per screen (was 60 `lv_obj` each) | |
 | `AdsbManager` — `esp_http_client` + cJSON on **its own 10 KB task** (`opendata.adsb.fi/api/v3`) | |
 | `WeatherManager` (OWM) — works; runs in `loop()` (bumped `APP_TASK_STACK` to 10 KB) | |
 | Embedded airport DB (1166 airports / 1706 runways); `radar_range` / `radar_math` / `ViewController` | |
@@ -44,7 +45,7 @@ LVGL rendering itself hasn't been eyeballed on glass yet.
 main/
   main.cpp                              AppTask + DisplayTask (== TemporalAnomalyClock)
   deskradar_clock_app.{h,cpp}           BaseNtpClockApp + IWeatherClock
-  deskradar_clock_preferences.{h,cpp}   NVS config (OWM, lat/lon x1e7, airport, range, units, view, 24h)
+  deskradar_clock_preferences.{h,cpp}   NVS config (OWM, lat/lon decimal strings, airport, range, units, view, 24h)
   deskradar_clock_access_point_manager  portal form rows
   disp_driver_gc9a01_deskradar.{h,cpp}  IDisplayDriver + panel + 3 screens + crossfade + seconds ring
   radar_face.{h,cpp}                   the radar view — static grid + pooled aircraft/runway objects
@@ -73,14 +74,15 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-Portal: join the `deskradar` AP → `http://192.168.4.1` → home WiFi + timezone;
-optionally lat/lon (deg ×1e7), airport ICAO, OWM key + city. Save → reboots →
-connects → NTP → `RUNNING_NORMAL` → the two faces.
+Portal: join the `deskradar` AP → `http://192.168.4.1` (or the device's LAN IP
+once it's on WiFi) → home WiFi + timezone; **Latitude / Longitude** as plain
+decimals (`40.5798` / `-74.4116`); optionally airport ICAO, OWM key + city, range
+preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two faces.
 
 ## Next steps
 
 1. **Eyeball the faces** on the panel — flip-dot `HH:MM` + info row + seconds
-   arc, radar grid + traffic + runways, the 5 s crossfade, the flip on the
+   ring, radar grid + traffic + runways, the 5 s crossfade, the flip on the
    minute. Retune `clock_theme.h` cell geometry to taste.
 2. Verify `mirror_x` on a genuine unplug/replug (an `idf.py flash` / EN reset is
    not a valid test — see CLAUDE.md).
@@ -91,10 +93,14 @@ connects → NTP → `RUNNING_NORMAL` → the two faces.
 ### Implementation notes
 
 - **Memory is tight.** Once both faces are built there's ~77 KB free heap (was
-  37 KB before the diet). What made room: seconds ring 60 dots ×2 → one
-  `lv_arc` per screen; single 240×30 LVGL draw buffer (not double 240×40);
-  `CONFIG_MBEDTLS_DYNAMIC_BUFFER` + CMN cert bundle + 4 KB OUT buffer. Don't
-  undo these without checking the adsb.fi TLS handshake still succeeds.
+  37 KB before the diet). What made room: seconds ring → one custom-draw
+  `lv_obj` per screen (not 60 `lv_obj` dots each); single 240×30 LVGL draw
+  buffer (not double 240×40); `CONFIG_MBEDTLS_DYNAMIC_BUFFER` + CMN cert bundle
+  + 4 KB OUT buffer. Don't undo these without checking the adsb.fi TLS
+  handshake still succeeds.
+- **Lat/lon are decimal-string prefs** (`"40.5798"`), parsed with `strtod` on
+  read (the parse side is fine; only printf `%f` traps). The airport DB stays
+  e7 ints.
 - **No `%f` in `printf`** anywhere — newlib's `_dtoa_r` trapped (Breakpoint) on
   this MCU. `adsb_manager.cpp` formats the URL from integers (`fmtFixed`).
 - **The ADS-B fetch is its own task** (`AdsbManager::start()`, 10 KB stack) —

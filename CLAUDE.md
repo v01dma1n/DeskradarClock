@@ -50,8 +50,9 @@ paths. `idf.py build` (ninja) is authoritative.
   need no `lvgl_port` lock. `begin()` is the only other place that locks.
 - Two content screens (`_clockScreen` / `_radarScreen`), crossfaded with
   `lv_scr_load_anim(..., LV_SCR_LOAD_ANIM_FADE_ON, 250, ...)`.
-- Lat/lon are stored as int32 degrees x 1e7 (`PREF_INT`) — matches the
-  reference firmware + the embedded airport DB, avoids a float pref type.
+- Lat/lon are **decimal-degree string** prefs (`"40.5798"`), `strtod`-parsed
+  on read (`DeskradarClockPreferences::lat()/lon()`). Was int32 e7 —
+  awful portal UX (type a 9-digit number). The airport DB stays e7.
 
 ## Ported code — provenance
 `radar_range.{h,cpp}`, `radar_math.{h,cpp}`, `large_airports_data.*`,
@@ -75,9 +76,10 @@ in sync with the prototype when its design changes.
   (column-by-column split, staggered per cell) driven by a private
   ~33ms `lv_timer` that does nothing while every cell is settled. First
   draw after boot is instant. Header/footer are plain amber labels.
-- Seconds ring = one `lv_arc` per screen (`paintSecondsRing` sets its
-  value each second). Was 60 `lv_obj` dots ×2 screens — cost ~20 KB of
-  heap, which broke the adsb.fi TLS handshake.
+- Seconds ring = 60 dots drawn by ONE custom `LV_EVENT_DRAW_MAIN`
+  callback per screen (`secRingDrawCb`); `paintSecondsRing` invalidates
+  only the 1-2 dot areas that change per second. Was 60 `lv_obj` dots ×2
+  screens — ~20 KB of heap, which broke the adsb.fi TLS handshake.
 - **Runs on hardware** (2026-08-28): boots to RUNNING_NORMAL, weather +
   ADS-B both fetch, ~77 KB free heap once both faces are built.
 

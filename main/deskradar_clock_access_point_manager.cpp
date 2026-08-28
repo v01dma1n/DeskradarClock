@@ -17,14 +17,14 @@ void DeskradarClockAccessPointManager::initializeFormFields() {
         VALIDATION_NONE, PREF_STRING, { .str_pref = cfg.airport }, nullptr, 0,
     });
     _formFields.push_back(FormField{
-        "lat_e7", "Radar centre latitude x 1e7 (e.g. 40579800 = 40.5798)",
-        false, VALIDATION_INTEGER, PREF_INT,
-        { .int_pref = &cfg.radarLatE7 }, nullptr, 0,
+        "lat", "Radar centre latitude (decimal degrees, e.g. 40.5798)",
+        false, VALIDATION_NONE, PREF_STRING,
+        { .str_pref = cfg.latitude }, nullptr, 0,
     });
     _formFields.push_back(FormField{
-        "lon_e7", "Radar centre longitude x 1e7 (e.g. -744116000 = -74.4116)",
-        false, VALIDATION_INTEGER, PREF_INT,
-        { .int_pref = &cfg.radarLonE7 }, nullptr, 0,
+        "lon", "Radar centre longitude (decimal degrees, e.g. -74.4116)",
+        false, VALIDATION_NONE, PREF_STRING,
+        { .str_pref = cfg.longitude }, nullptr, 0,
     });
     _formFields.push_back(FormField{
         "range_idx", "Range preset: 0=5km 1=10km 2=15km 3=25km",

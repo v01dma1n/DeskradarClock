@@ -78,7 +78,8 @@ private:
     void buildBootScreen();
     void buildClockScreen();
     void buildRadarScreen();
-    lv_obj_t* buildSecondsArc(lv_obj_t* screen);
+    lv_obj_t* buildSecondsRing(lv_obj_t* screen);
+    static void secRingDrawCb(lv_event_t* e);
     static void uiTimerCb(lv_timer_t* t);
     void onUiTick();
 
@@ -98,8 +99,8 @@ private:
     lv_obj_t* _statusLabel  = nullptr;
     lv_obj_t* _versionLabel = nullptr;
 
-    lv_obj_t* _clockSecArc = nullptr;
-    lv_obj_t* _radarSecArc = nullptr;
+    lv_obj_t* _clockSecRing = nullptr;
+    lv_obj_t* _radarSecRing = nullptr;
 
     // --- state written by setters ---
     char  _statusBuf[kStatusCells + 1] = {};

@@ -147,26 +147,50 @@ void DispDriverGc9a01Deskradar::buildBootScreen() {
     lv_obj_align(_versionLabel, LV_ALIGN_BOTTOM_MID, 0, -18);
 }
 
-// One lv_arc per screen instead of 60 lv_obj dots — the dot ring cost
-// ~20 KB of heap across both screens, which is the difference between
-// the TLS handshake to adsb.fi succeeding or not. The arc sweeps from
-// 12 o'clock as the seconds tick.
-lv_obj_t* DispDriverGc9a01Deskradar::buildSecondsArc(lv_obj_t* screen) {
-    lv_obj_t* arc = lv_arc_create(screen);
-    const int d = clockface::kSecondsRingRadius * 2;
-    lv_obj_set_size(arc, d, d);
-    lv_obj_center(arc);
-    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);
-    lv_arc_set_rotation(arc, 270);
-    lv_arc_set_bg_angles(arc, 0, 360);
-    lv_arc_set_range(arc, 0, 60);
-    lv_arc_set_value(arc, 0);
-    lv_obj_set_style_arc_width(arc, 3, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(arc, 3, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(arc, hex(clockface::kSecondsDim), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(arc, hex(clockface::kSecondsLit), LV_PART_INDICATOR);
-    return arc;
+// Seconds ring: 60 dots, but ONE object per screen with a custom
+// LV_EVENT_DRAW_MAIN callback rather than 60 lv_obj dots each (that cost
+// ~20 KB of heap across both screens — the difference between the adsb.fi
+// TLS handshake fitting or not). paintSecondsRing() invalidates only the
+// 1-2 dot areas that change each second, so the draw stays cheap.
+namespace {
+void secDotArea(int i, lv_area_t* a) {
+    const float ang = (-90.0f + i * 6.0f) * 0.01745329252f;
+    const int x = radar::kCenterX + (int)lroundf(cosf(ang) * clockface::kSecondsRingRadius);
+    const int y = radar::kCenterY + (int)lroundf(sinf(ang) * clockface::kSecondsRingRadius);
+    const int r = (int)lroundf(clockface::kSecondsDotRadius) + 1;
+    a->x1 = x - r; a->y1 = y - r; a->x2 = x + r; a->y2 = y + r;
+}
+}  // namespace
+
+void DispDriverGc9a01Deskradar::secRingDrawCb(lv_event_t* e) {
+    auto* self = static_cast<DispDriverGc9a01Deskradar*>(lv_event_get_user_data(e));
+    lv_layer_t* layer = lv_event_get_layer(e);
+    const int sec = self->_lastSec < 0 ? 0 : self->_lastSec;
+
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.radius = LV_RADIUS_CIRCLE;
+    dsc.bg_opa = LV_OPA_COVER;
+
+    for (int i = 0; i < clockface::kSecondsDotCount; ++i) {
+        lv_area_t a;
+        secDotArea(i, &a);
+        uint32_t c = (i < sec) ? clockface::kSecondsLit
+                   : (i == sec) ? clockface::kSecondsHead : clockface::kSecondsDim;
+        dsc.bg_color = lv_color_hex(c);
+        lv_draw_rect(layer, &dsc, &a);
+    }
+}
+
+lv_obj_t* DispDriverGc9a01Deskradar::buildSecondsRing(lv_obj_t* screen) {
+    lv_obj_t* o = lv_obj_create(screen);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, radar::kSize, radar::kSize);
+    lv_obj_set_pos(o, 0, 0);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, secRingDrawCb, LV_EVENT_DRAW_MAIN, this);
+    return o;
 }
 
 // The flip-dot clock view lives in FlipBoard (flip_board.cpp), ported
@@ -175,7 +199,7 @@ lv_obj_t* DispDriverGc9a01Deskradar::buildSecondsArc(lv_obj_t* screen) {
 void DispDriverGc9a01Deskradar::buildClockScreen() {
     _clockScreen = lv_obj_create(nullptr);
     _flip.build(_clockScreen);
-    _clockSecArc = buildSecondsArc(_clockScreen);
+    _clockSecRing = buildSecondsRing(_clockScreen);
 }
 
 // The radar view: static grid + pooled aircraft/runway objects live in
@@ -185,7 +209,7 @@ void DispDriverGc9a01Deskradar::buildClockScreen() {
 void DispDriverGc9a01Deskradar::buildRadarScreen() {
     _radarScreen = lv_obj_create(nullptr);
     _radar.build(_radarScreen);
-    _radarSecArc = buildSecondsArc(_radarScreen);
+    _radarSecRing = buildSecondsRing(_radarScreen);
 }
 
 // --- IDisplayDriver text bridge ------------------------------------------
@@ -260,8 +284,18 @@ void DispDriverGc9a01Deskradar::uiTimerCb(lv_timer_t* t) {
 }
 
 void DispDriverGc9a01Deskradar::paintSecondsRing(int sec) {
-    if (_clockSecArc) lv_arc_set_value(_clockSecArc, sec);
-    if (_radarSecArc) lv_arc_set_value(_radarSecArc, sec);
+    auto inval = [&](int i) {
+        lv_area_t a;
+        secDotArea(i, &a);
+        if (_clockSecRing) lv_obj_invalidate_area(_clockSecRing, &a);
+        if (_radarSecRing) lv_obj_invalidate_area(_radarSecRing, &a);
+    };
+    if (_lastSec < 0 || sec < _lastSec) {          // first paint / minute wrap
+        if (_clockSecRing) lv_obj_invalidate(_clockSecRing);
+        if (_radarSecRing) lv_obj_invalidate(_radarSecRing);
+        return;
+    }
+    for (int i = _lastSec; i <= sec; ++i) inval(i);
 }
 
 void DispDriverGc9a01Deskradar::onUiTick() {

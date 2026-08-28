@@ -129,6 +129,7 @@ void AdsbManager::fetchOnce() {
     snprintf(url, sizeof(url),
              "https://opendata.adsb.fi/api/v3/lat/%s/lon/%s/dist/%s",
              latS, lonS, distS);
+    ESP_LOGI(TAG, "GET %s", url);
 
     std::string body;
     body.reserve(8 * 1024);

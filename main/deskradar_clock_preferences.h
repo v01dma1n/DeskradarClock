@@ -5,9 +5,10 @@
 // the airport code shown on the board, and the view/range/units options
 // that the desktop prototype exposes through its setup panel.
 //
-// Latitude/longitude are stored as degrees x 1e7 in int32 fields
-// (PREF_INT) — matches the reference firmware's e7 convention, keeps the
-// airport DB math integer, and avoids needing a float preference type.
+// Latitude/longitude are decimal-degree strings in the portal ("40.5798",
+// "-74.4116") — parsed to double on read via strtod (same as the
+// reference firmware's radar_location.cpp). strtod is the parse side, not
+// the fragile printf %f format side.
 
 #pragma once
 
@@ -18,8 +19,8 @@ struct DeskradarConfig : public BaseConfig {
     char owmCity[MAX_PREF_STRING_LEN];   // e.g. "South Plainfield,NJ,US"
     char airport[16];                    // ICAO shown in the board header, e.g. "KEWR"
 
-    int32_t radarLatE7;                  // centre latitude  x 1e7
-    int32_t radarLonE7;                  // centre longitude x 1e7
+    char latitude[20];                   // decimal degrees, e.g. "40.5798"
+    char longitude[20];                  // decimal degrees, e.g. "-74.4116"
 
     int32_t rangeIndex;                  // 0..3 -> 5 / 10 / 15 / 25 km ring
     int32_t useMiles;                    // 0 = km / degC, 1 = miles / degF
@@ -40,6 +41,6 @@ public:
 
     DeskradarConfig config;
 
-    double lat() const { return config.radarLatE7 / 1e7; }
-    double lon() const { return config.radarLonE7 / 1e7; }
+    double lat() const;   // parsed + range-checked, falls back to the Schiphol default
+    double lon() const;
 };
