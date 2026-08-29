@@ -38,11 +38,13 @@ private:
         char    target = ' ';
         int32_t elapsedMs = 0;
         bool    anim = false;
-        float   progress() const;
+        float   progress(int rippleMs) const;
     };
     struct Row {
         Cell cells[kMaxCells];
         int  count = 0;
+        int  rippleMs = 180;    // per-cell flip duration; overridden per row in build()
+        int  staggerMs = 25;    // delay added per cell so the flip front sweeps
     };
 
     void setRowText(Row& row, const char* text);

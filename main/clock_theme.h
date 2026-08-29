@@ -50,7 +50,15 @@ constexpr float kClockDwellSec     = 10.0f;
 constexpr float kRadarDwellSec     = 5.0f;
 constexpr int   kViewTransitionMs  = 250;
 constexpr float kInfoFieldSec      = 4.0f;
-constexpr int   kFlipRippleMs      = 180;
-constexpr int   kFlipCellStaggerMs = 25;
+
+// HH:MM digits: a quick per-cell flip, cells close behind each other so the
+// time "runs". The info row (TEMP/HUMID/...) changes several adjacent cells
+// at once, so it uses a slower flip and a much wider stagger — the flip
+// front then visibly travels left-to-right across the whole line instead of
+// the word just blinking over.
+constexpr int   kFlipRippleMs          = 180;
+constexpr int   kFlipCellStaggerMs     = 25;
+constexpr int   kInfoFlipRippleMs      = 90;
+constexpr int   kInfoFlipCellStaggerMs = 70;
 
 }  // namespace clockface

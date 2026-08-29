@@ -55,10 +55,10 @@ void centre(char* dst, const char* src, int cells) {
 
 }  // namespace
 
-float FlipBoard::Cell::progress() const {
+float FlipBoard::Cell::progress(int rippleMs) const {
     if (!anim) return 1.0f;
     if (elapsedMs <= 0) return 0.0f;
-    const float p = (float)elapsedMs / (float)clockface::kFlipRippleMs;
+    const float p = (float)elapsedMs / (float)rippleMs;
     return p > 1.0f ? 1.0f : p;
 }
 
@@ -90,8 +90,13 @@ void FlipBoard::build(lv_obj_t* parent) {
     lv_canvas_fill_bg(_infoCanvas, col(kBoardBg), LV_OPA_COVER);
     lv_obj_align(_infoCanvas, LV_ALIGN_CENTER, 0, kInfoRowCenterY - 120);
 
-    _timeRow.count = kTimeCells;
-    _infoRow.count = kInfoCellCount;
+    _timeRow.count     = kTimeCells;
+    _timeRow.rippleMs  = kFlipRippleMs;
+    _timeRow.staggerMs = kFlipCellStaggerMs;
+
+    _infoRow.count     = kInfoCellCount;
+    _infoRow.rippleMs  = kInfoFlipRippleMs;
+    _infoRow.staggerMs = kInfoFlipCellStaggerMs;
 
     _animTimer = lv_timer_create(animTimerCb, 33, this);
     _lastAnimMs = esp_timer_get_time() / 1000;
@@ -106,7 +111,7 @@ void FlipBoard::setRowText(Row& row, const char* text) {
             row.cells[i].shown = ch;
             row.cells[i].anim = false;
         } else {
-            row.cells[i].elapsedMs = -i * clockface::kFlipCellStaggerMs;
+            row.cells[i].elapsedMs = -i * row.staggerMs;
             row.cells[i].anim = true;
         }
     }
@@ -118,7 +123,7 @@ bool FlipBoard::tickRow(Row& row, uint32_t dtMs) {
         Cell& c = row.cells[i];
         if (!c.anim) continue;
         c.elapsedMs += (int32_t)dtMs;
-        if (c.elapsedMs >= clockface::kFlipRippleMs) {
+        if (c.elapsedMs >= row.rippleMs) {
             c.shown = c.target;
             c.anim = false;
         } else {
@@ -155,7 +160,7 @@ void FlipBoard::renderRow(lv_obj_t* canvas, const Row& row, float pitch, float d
         const Cell& cell = row.cells[i];
         const int nc = cols(cell);
         const int cellW = (int)(nc * pitch);
-        const float p = cell.progress();
+        const float p = cell.progress(row.rippleMs);
         const int splitX = (int)(p * cellW);   // left of this = new glyph
         const uint8_t* gNew = flipdot::glyph(cell.target);
         const uint8_t* gOld = flipdot::glyph(cell.shown);
@@ -234,8 +239,12 @@ void FlipBoard::update(bool use24h, bool celsius, const char* airport,
     const char* field = enabled[_infoIdx % nEnabled];
 
     char val[16];
-    if (strcmp(field, "TEMP") == 0)
-        snprintf(val, sizeof(val), "%d~%c", (int)lroundf(tempF), celsius ? 'C' : 'F');
+    if (strcmp(field, "TEMP") == 0) {
+        // WeatherManager always fetches OWM units=imperial, so tempF really is
+        // Fahrenheit; convert here when the board shows a 'C' label.
+        const float t = celsius ? (tempF - 32.0f) * (5.0f / 9.0f) : tempF;
+        snprintf(val, sizeof(val), "%d~%c", (int)lroundf(t), celsius ? 'C' : 'F');
+    }
     else if (strcmp(field, "HUMID") == 0)
         snprintf(val, sizeof(val), "%d%% RH", humidity);
     else if (strcmp(field, "DATE") == 0)
