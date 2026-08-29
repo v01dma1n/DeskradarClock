@@ -14,7 +14,7 @@ Design was prototyped on the desktop first (pygame). That prototype stays the
 design sandbox; confirmed looks get ported here.
 
 <p align="center">
-  <img src="docs/deskradar.jpg" alt="DeskradarClock running the radar face in its art-deco printed enclosure" width="440">
+  <img src="docs/deskradar.jpg" alt="DeskradarClock running the radar face, in a stand-in printed enclosure" width="440">
 </p>
 <p align="center">
   <img src="docs/deskradar-clock.jpg" alt="Flip-dot clock face — HH:MM, plane count, KEWR header" width="300">
@@ -27,15 +27,16 @@ design sandbox; confirmed looks get ported here.
 Flashed to the JCZN board. Boots STARTUP_ANIM → WiFi → NTP → **RUNNING_NORMAL**;
 weather + ADS-B both fetch (ADS-B on its own task, logs the query URL); ~63 KB
 free heap once both faces are built. Panel + boot text right-reading, `mirror_x`
-verified on a true unplug/replug cold boot, both faces eyeballed on glass, in a
-printed art-deco enclosure (photos above). Set **Latitude / Longitude** in the
-portal as plain decimals (`52.3676` / `4.9041`) — the default is Schiphol.
+verified on a true unplug/replug cold boot, both faces eyeballed on glass
+(photos above — the enclosure there is a temporary stand-in). Set **Latitude /
+Longitude** in the portal as plain decimals (`52.3676` / `4.9041`) — the default
+is Schiphol.
 
 | Working (on hardware) | Next |
 |---|---|
 | Boots to `RUNNING_NORMAL`, panel + boot text right-reading, `mirror_x` correct | confirm the clock⇄radar crossfade on the panel |
 | **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`), per-cell left-to-right flip wipe, info row that flip-sweeps across on each change, amber header + footer | sweep-line experiment |
-| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + 3-colour decluttered tags, rim dots, **runway overlay** from the embedded DB | tidy the enclosure model into `print3d/` |
+| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + 3-colour decluttered tags, rim dots, **runway overlay** from the embedded DB | design the enclosure |
 | `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | |
 | Seconds ring — 60 dots, ONE custom-draw object per screen (was 60 `lv_obj` each) | |
 | `AdsbManager` — `esp_http_client` + cJSON on **its own 10 KB task** (`opendata.adsb.fi/api/v3`), streaming JSON parse | |
@@ -99,8 +100,7 @@ preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two fac
    flip sweep, and `mirror_x` on a genuine cold boot are done.)
 2. sweep-line experiment (line + blip persistence — see the desktop prototype
    discussion).
-3. Commit the enclosure model — link `print3d/` to `~/print3d/` per the
-   portfolio rule.
+3. Design a proper enclosure (the one in the photos is a temporary stand-in).
 
 ### Implementation notes
 
