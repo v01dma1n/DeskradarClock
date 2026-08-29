@@ -5,6 +5,9 @@
 #include "radar_range.h"
 #include "radar_math.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
 #include "esp_log.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_gc9a01.h"
@@ -258,9 +261,15 @@ void DispDriverGc9a01Deskradar::showView(View v) {
 
 void DispDriverGc9a01Deskradar::setAircraft(const adsb::Aircraft* list, size_t count) {
     if (count > adsb::kMaxAircraft) count = adsb::kMaxAircraft;
+    // Called from AppTask (prio 5); onUiTick reads _aircraft/_acCount from the
+    // LVGL/DisplayTask (prio 4). Same core, so freezing the scheduler for the
+    // copy is enough to stop a mid-copy preempt from tearing the array. The
+    // memcpy is a few KB — microseconds — so the freeze is cheap.
+    vTaskSuspendAll();
     memcpy(_aircraft, list, count * sizeof(adsb::Aircraft));
     _acCount = count;
     _radarDirty = true;
+    xTaskResumeAll();
 }
 
 void DispDriverGc9a01Deskradar::setWeather(float tempF, int humidity, bool valid) {
@@ -343,7 +352,16 @@ void DispDriverGc9a01Deskradar::onUiTick() {
 
     // --- radar face ---
     if (_radarDirty) {
+        // Copy the shared array out under the same scheduler freeze setAircraft
+        // uses, then run the (millisecond-scale, LVGL-touching) layout on the
+        // local copy — never with the scheduler suspended.
+        static adsb::Aircraft acSnap[adsb::kMaxAircraft];  // .bss, ~3 KB
+        size_t n;
+        vTaskSuspendAll();
+        n = _acCount;
+        memcpy(acSnap, _aircraft, n * sizeof(adsb::Aircraft));
         _radarDirty = false;
-        _radar.update(_aircraft, _acCount);
+        xTaskResumeAll();
+        _radar.update(acSnap, n);
     }
 }
