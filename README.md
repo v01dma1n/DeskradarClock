@@ -13,34 +13,45 @@ timekeeping, no external RTC.
 Design was prototyped on the desktop first (pygame). That prototype stays the
 design sandbox; confirmed looks get ported here.
 
-![clock](docs/clock.png) ![radar](docs/frame.png)
-
-*(desktop-prototype renders — the layouts the firmware ports, not hardware photos)*
+<p align="center">
+  <img src="docs/deskradar.jpg" alt="DeskradarClock running the radar face in its art-deco printed enclosure" width="440">
+</p>
+<p align="center">
+  <img src="docs/deskradar-clock.jpg" alt="Flip-dot clock face — HH:MM, plane count, KEWR header" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/deskradar-radar.jpg" alt="Radar face close-up — grid, traffic tags, 15 km range" width="300">
+</p>
 
 ## Status — running on hardware (2026-08-29)
 
 Flashed to the JCZN board. Boots STARTUP_ANIM → WiFi → NTP → **RUNNING_NORMAL**;
 weather + ADS-B both fetch (ADS-B on its own task, logs the query URL); ~63 KB
 free heap once both faces are built. Panel + boot text right-reading, `mirror_x`
-verified on a true unplug/replug cold boot, clock face + info-row flip sweep
-eyeballed. Set **Latitude / Longitude** in the portal as plain decimals
-(`52.3676` / `4.9041`) — the default is Schiphol.
+verified on a true unplug/replug cold boot, both faces eyeballed on glass, in a
+printed art-deco enclosure (photos above). Set **Latitude / Longitude** in the
+portal as plain decimals (`52.3676` / `4.9041`) — the default is Schiphol.
 
 | Working (on hardware) | Next |
 |---|---|
-| Boots to `RUNNING_NORMAL`, panel + boot text right-reading, `mirror_x` correct | eyeball the **radar face** + clock⇄radar crossfade on the panel |
+| Boots to `RUNNING_NORMAL`, panel + boot text right-reading, `mirror_x` correct | confirm the clock⇄radar crossfade on the panel |
 | **Flip-dot clock face** (`flip_board.cpp` + `flipdot_font.cpp`) — 5×7 dot-matrix `HH:MM` (`lv_canvas`), per-cell left-to-right flip wipe, info row that flip-sweeps across on each change, amber header + footer | sweep-line experiment |
-| `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | 3D-print enclosure |
-| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + 3-colour decluttered tags, rim dots, **runway overlay** from the embedded DB | |
+| **Radar face** (`radar_face.cpp`) — grid, crosshairs, centre dot, N/S/E/W, scale label, pooled heading triangles + speed vectors + 3-colour decluttered tags, rim dots, **runway overlay** from the embedded DB | tidy the enclosure model into `print3d/` |
+| `showView()` clock⇄radar crossfade (`lv_scr_load_anim`) | |
 | Seconds ring — 60 dots, ONE custom-draw object per screen (was 60 `lv_obj` each) | |
 | `AdsbManager` — `esp_http_client` + cJSON on **its own 10 KB task** (`opendata.adsb.fi/api/v3`), streaming JSON parse | |
 | `WeatherManager` (OWM) — works; runs in `loop()` (bumped `APP_TASK_STACK` to 10 KB) | |
 | Embedded airport DB (1166 airports / 1706 runways); `radar_range` / `radar_math` / `ViewController` | |
 
 Both faces are ports of the desktop prototype (`radar_display.py` /
-`flip_board.py`, itself from `MatixYo/ESP32-Plane-Radar`). The clock face is
-verified on glass; the radar face's LVGL rendering hasn't been eyeballed there
-yet.
+`flip_board.py`, itself from `MatixYo/ESP32-Plane-Radar`), now both verified on
+glass.
+
+<p align="center">
+  <img src="docs/clock.png" alt="Desktop prototype — clock face" width="180">
+  &nbsp;&nbsp;
+  <img src="docs/frame.png" alt="Desktop prototype — radar face" width="180">
+  <br><em>the pygame prototype the layouts come from</em>
+</p>
 
 ## Layout
 
@@ -84,12 +95,12 @@ preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two fac
 
 ## Next steps
 
-1. **Eyeball the radar face** on the panel — grid + traffic + runways — and the
-   clock⇄radar crossfade. (Clock face, info-row flip sweep, and `mirror_x` on a
-   genuine cold boot are done.)
+1. Confirm the clock⇄radar crossfade on the panel. (Both faces, the info-row
+   flip sweep, and `mirror_x` on a genuine cold boot are done.)
 2. sweep-line experiment (line + blip persistence — see the desktop prototype
    discussion).
-3. 3D-print enclosure (link `print3d/` to `~/print3d/` per the portfolio rule).
+3. Commit the enclosure model — link `print3d/` to `~/print3d/` per the
+   portfolio rule.
 
 ### Implementation notes
 
