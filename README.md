@@ -25,7 +25,7 @@ design sandbox; confirmed looks get ported here.
 ## Status — running on hardware (2026-08-29)
 
 Flashed to the JCZN board. Boots STARTUP_ANIM → WiFi → NTP → **RUNNING_NORMAL**;
-weather + ADS-B both fetch (ADS-B on its own task, logs the query URL); ~63 KB
+weather + ADS-B both fetch (ADS-B on its own task, logs the query URL); ~60 KB
 free heap once both faces are built. Panel + boot text right-reading, `mirror_x`
 verified on a true unplug/replug cold boot, both faces eyeballed on glass
 (photos above — the enclosure there is a temporary stand-in). Set **Latitude /
@@ -104,9 +104,10 @@ preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two fac
 
 ### Implementation notes
 
-- **Memory is tight.** Once both faces are built there's ~63 KB free heap, min
-  ~56 KB, largest block ~40 KB (was 37 KB free before the diet; the bigger
-  flip-dot digit canvas since cost ~8 KB back). What made room: seconds ring →
+- **Memory is tight.** Once both faces are built there's ~60 KB free heap, min
+  ~53 KB, largest block ~39 KB (was 37 KB free before the diet; the bigger
+  flip-dot digit canvas cost ~8 KB back, and the `onUiTick` aircraft snapshot
+  buffer another ~3 KB). What made room: seconds ring →
   one custom-draw `lv_obj` per screen (not 60 `lv_obj` dots each); single 240×30
   LVGL draw buffer (not double 240×40); `CONFIG_MBEDTLS_DYNAMIC_BUFFER` + CMN
   cert bundle + 4 KB OUT buffer. Don't undo these without checking the adsb.fi
@@ -135,3 +136,8 @@ preset (default is 15 km). Save → reboots → `RUNNING_NORMAL` → the two fac
   flip front visibly sweeps left-to-right on each change instead of blinking.
 - `RadarFace::update()` / `FlipBoard` timers run in the LVGL task context;
   transient arrays are `static` to keep the 7 KB LVGL task stack safe.
+- **`setAircraft()` is the one locked setter.** It's called from AppTask (prio 5)
+  while `onUiTick` reads the array from the LVGL DisplayTask (prio 4) on the same
+  core — a mid-copy preempt would tear it. The `memcpy` is bracketed with
+  `vTaskSuspendAll()`/`xTaskResumeAll()`; `onUiTick` snapshots into a `static`
+  buffer under the same freeze, then runs the radar layout on the copy.
