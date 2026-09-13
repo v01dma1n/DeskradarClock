@@ -37,6 +37,13 @@ Stale clangd/IDE diagnostics ("ESP32NTPClock.h not found", int32_t
 unknown, etc.) appear after every edit — the IDE has no IDF include
 paths. `idf.py build` (ninja) is authoritative.
 
+## Outside-model review
+Before a change lands, get a critique from a *different* model:
+`scripts/ai-review.sh --last` (or `/critique` in Claude Code). It sends
+the diff + this file + `sdkconfig.defaults` to Gemini against the
+checklist in `scripts/ai-review-rubric.md`. Details in `docs/ai-review.md`.
+When a new hardware gotcha lands below, add a matching check to the rubric.
+
 ## Architecture
 - `deskradar_clock_app` : `BaseNtpClockApp` + `IWeatherClock`, mirrors
   `TemporalAnomalyClockApp` 1:1 (singleton, `_prefs`/`_apManager` wired
@@ -53,6 +60,14 @@ paths. `idf.py build` (ninja) is authoritative.
 - Lat/lon are **decimal-degree string** prefs (`"52.3676"`), `strtod`-parsed
   on read (`DeskradarClockPreferences::lat()/lon()`). Was int32 e7 —
   awful portal UX (type a 9-digit number). The airport DB stays e7.
+- `wifiDisconnectIdle()` is hardcoded `false` in `DeskradarClockApp`
+  (`main/deskradar_clock_app.h`), overriding `BaseNtpClockApp`'s
+  prefs-backed default (see ESP32NTPClock2's WiFi idle policy). This app
+  polls weather + ADS-B continuously in `loop()`, so it needs the WiFi
+  association kept up, not dropped between hourly NTP resyncs like a
+  display-only clock. The portal's "disconnect between syncs" checkbox is
+  removed for this app (`DeskradarClockAccessPointManager::initializeFormFields()`)
+  since it would be silently ignored.
 
 ## Ported code — provenance
 `radar_range.{h,cpp}`, `radar_math.{h,cpp}`, `large_airports_data.*`,

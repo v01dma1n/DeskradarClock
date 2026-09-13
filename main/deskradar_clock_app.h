@@ -42,6 +42,11 @@ public:
 
     bool isOkToRunScenes() const override;
 
+    // Weather and ADS-B are polled continuously in loop(), not just at the
+    // hourly NTP resync, so this app needs WiFi kept up rather than dropped
+    // between syncs — override the prefs-backed default from BaseNtpClockApp.
+    bool wifiDisconnectIdle() const override { return false; }
+
     // --- IWeatherClock -------------------------------------------------
     const char* getOwmApiKey() const override { return _appPrefs.config.owmApiKey; }
     const char* getOwmCity()   const override { return _appPrefs.config.owmCity; }

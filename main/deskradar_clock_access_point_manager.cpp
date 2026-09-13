@@ -1,8 +1,21 @@
 #include "deskradar_clock_access_point_manager.h"
 
+#include <algorithm>
+#include <cstring>
+
 void DeskradarClockAccessPointManager::initializeFormFields() {
     BaseAccessPointManager::initializeFormFields();
     auto& cfg = static_cast<DeskradarClockPreferences&>(_prefs).config;
+
+    // This app always needs continuous WiFi (weather + ADS-B polling in
+    // loop()), so the WiFi-idle policy is hardcoded false in
+    // DeskradarClockApp::wifiDisconnectIdle() rather than user-configurable.
+    // Drop the base class's checkbox for it so the portal doesn't offer a
+    // setting that's silently ignored.
+    _formFields.erase(
+        std::remove_if(_formFields.begin(), _formFields.end(),
+            [](const FormField& f) { return std::strcmp(f.id, "wifiidle") == 0; }),
+        _formFields.end());
 
     _formFields.push_back(FormField{
         "owm_key", "OpenWeatherMap API Key", true, VALIDATION_NONE,
