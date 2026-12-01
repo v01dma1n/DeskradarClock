@@ -131,8 +131,6 @@ void DeskradarClockApp::formatTime(char* txt, unsigned txt_size,
     strftime(txt, txt_size, format, &ti);
 }
 
-static constexpr int64_t kApNoClientTimeoutUs = 5 * 60 * 1000000LL;
-
 void DeskradarClockApp::activateAccessPoint() {
     _apManagerConcrete.setup(APP_HOST_NAME);
 
@@ -140,18 +138,14 @@ void DeskradarClockApp::activateAccessPoint() {
     snprintf(waiting, sizeof(waiting), "JOIN WIFI:\n%s", APP_HOST_NAME);
     _displayManager->setAnimation(std::make_unique<StaticTextAnimation>(waiting));
 
+    // No-client reboot after 5 min comes from ESP32NTPClock2's FSM
+    // (IBaseClock::apNoClientTimeoutMs()).
     bool shownConnected = false;
-    int64_t startUs = esp_timer_get_time();
     while (true) {
         if (!shownConnected && _apManagerConcrete.isClientConnected()) {
             shownConnected = true;
             _displayManager->setAnimation(std::make_unique<StaticTextAnimation>(
                 "OPEN IN BROWSER:\nhttp://192.168.4.1"));
-        }
-        if (!shownConnected &&
-            esp_timer_get_time() - startUs > kApNoClientTimeoutUs) {
-            LOGINF("AP mode timed out with no client; rebooting");
-            esp_restart();
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
